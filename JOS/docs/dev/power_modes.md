@@ -1,25 +1,26 @@
-# Power modes — MCU capability vs the OBSW requirement (T20)
+# Power modes — MCU capability, requirement and idle Sleep implementation
 
-Verification report for board row **T20 — "Power mode sleep/wakeup"**. It
-answers one question: *does the STM32L496VGTx support the sleep/stop behaviour
-the documentation set requires of the OBSW, and what does it take to use it?*
-It is **docs-only**: no firmware change is proposed here (the toolchain needed
-to build and prove one is not installed on the machine that produced this
-report — see §7).
+This note started as the verification report for board row **T20 — "Power
+mode sleep/wakeup"** and now also tracks the first firmware increment for
+Gantt **SFW-01.8**. The documentation question remains: *does the
+STM32L496VGTx support the sleep/stop behaviour the documentation set requires
+of the OBSW, and what does it take to use it?* The original T20 PR (#96) was
+docs-only; this revision describes the separate shallow-Sleep code change.
 
-**Verdict: capability yes, implementation no.** The MCU offers Sleep, Stop,
-Standby and Shutdown (`ELE_DREP`, MCU table). The specification asks the OBSW
-for "low-power idle modes compatible with STM32L4 sleep states" (SPF V3
-§3.6.4 "OBSW Design Description" in `RED_SPF_V3`; the same section is numbered
-§3.6.3 in the chapter-3 extract — numbering clash, see §3), repeated in
-`SW_DREP` §3.1) and puts s3 READY in
-"low-power mode". The firmware today runs the FreeRTOS idle task in Run mode:
-the idle hook body is empty, tickless idle is disabled by default, and the
-single `__WFI` in the project is an IRQ wait inside the SPI1 DMA transfer
-loop — a wait primitive, not a system power mode. Closing the gap is a
-design+firmware task with four open questions (wake source, timebase,
-watchdog window, DMA quiescence), none of which the current documentation set
-answers.
+**Verdict: capability yes; minimal idle Sleep implemented; Stop not
+implemented or qualified.** The MCU offers Sleep, Stop, Standby and Shutdown
+(`ELE_DREP`, MCU table). The specification asks the OBSW for "low-power idle
+modes compatible with STM32L4 sleep states" (SPF V3 §3.6.4 "OBSW Design
+Description" in `RED_SPF_V3`; the same section is numbered §3.6.3 in the
+chapter-3 extract — numbering clash, see §3), repeated in `SW_DREP` §3.1 and
+puts s3 READY in "low-power mode". The new idle path calls
+`HAL_PWR_EnterSLEEPMode(PWR_MAINREGULATOR_ON, PWR_SLEEPENTRY_WFI)` from
+`vApplicationIdleHook()` and returns after each interrupt. The previous empty
+hook therefore no longer spins in Run mode. Tickless idle remains disabled,
+both 1 kHz tick sources remain unchanged, and no Stop/Standby entry exists.
+Current reduction, actual sleep/wake behavior and watchdog coexistence still
+require target HIL; none is claimed here. Stop remains blocked on wake source,
+timebase, watchdog and DMA-quiescence decisions.
 
 Line numbers for the SharePoint corpus refer to the extracted `.txt` files in
 the local working copy (`sp_findings/spf_v3/`, produced by the 2026-09-12
@@ -111,22 +112,33 @@ finding, a citation read from a single copy of the corpus.)
 
 | Fact | Evidence |
 |------|----------|
-| FreeRTOS idle hook **enabled, body empty** → the idle task spins in Run mode | `JOS/Core/Inc/FreeRTOSConfig.h:77` (`configUSE_IDLE_HOOK 1`); `JOS/Core/Src/freertos.c:64-76` |
-| Tickless idle **not configured**: `configUSE_TICKLESS_IDLE` absent from `FreeRTOSConfig.h` → kernel default `0` | `Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h:761-762`; the tickless hook only compiles when enabled (`…/ARM_CM4F/port.c:508-510`, `__attribute__((weak))`) |
-| No project code ever enters a power mode: **zero** `HAL_PWR_Enter*` / `HAL_PWREx_Enter*` calls in `App/` and `Core/Src/` | grep, see §7. PWR is used only for `HAL_PWREx_ControlVoltageScaling` (`Core/Src/main.c:321-324`), the PWR clock enable (`Core/Src/stm32l4xx_hal_msp.c:84`) and backup-domain unlock (`Core/Src/seu_mitigation.c:207-208`) |
-| CPU pinned to the fastest legal point: VOS1 + MSI→PLL 80 MHz, Flash latency 4 | `Core/Src/main.c:314` (`SystemClock_Config`), `:321-324`, MSI range 6 / PLL ×40 ÷2 at `:332-337`, `:354` (`FLASH_LATENCY_4`) |
-| The only sleep instruction in project code is `__WFI()` in the SPI1 DMA chunk wait (radio), woken by the DMA IRQ **or** the TIM6 tick, guarded by a baud-derived timeout | `App/comms/radiolib_hal.cpp:201`; rationale `:9-13` and `:194-196`; timeout `:184`, guard `:197-199`; DMA IRQs `Core/Src/stm32l4xx_it.c:247-255` |
+| FreeRTOS idle hook **enabled and now enters shallow Sleep** through the HAL on every iteration; WFI returns after an enabled interrupt so idle cleanup can continue | `JOS/Core/Inc/FreeRTOSConfig.h:85` (`configUSE_IDLE_HOOK 1`); `JOS/Core/Src/freertos.c:64-85`; target wrapper in `App/obsw/idle_power.c` |
+| Tickless idle **not configured**: `configUSE_TICKLESS_IDLE` absent from `FreeRTOSConfig.h` → kernel default `0`; this change does not suppress either tick | `Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h:761-762`; the tickless hook only compiles when enabled (`…/ARM_CM4F/port.c:508-510`, `__attribute__((weak))`) |
+| One mission idle power-mode entry now exists; **zero** `HAL_PWR_EnterSTOPMode`, `HAL_PWREx_EnterSTOP*`, Standby or Shutdown calls were added | `Core/Src/freertos.c` (`HAL_PWR_EnterSLEEPMode`); other PWR uses remain voltage scaling, clock enable and backup-domain unlock |
+| CPU remains at VOS1 + MSI→PLL 80 MHz, Flash latency 4; no Low-power Run transition is attempted | `Core/Src/main.c:314` (`SystemClock_Config`), `:321-324`, MSI range 6 / PLL ×40 ÷2 at `:332-337`, `:354` (`FLASH_LATENCY_4`) |
+| The SPI1 DMA chunk wait also uses `__WFI()`, independently of the new idle Sleep path; it remains bounded by the baud-derived timeout and wakes on DMA IRQ or TIM6 tick | `App/comms/radiolib_hal.cpp:201`; rationale `:9-13` and `:194-196`; timeout `:184`, guard `:197-199`; DMA IRQs `Core/Src/stm32l4xx_it.c:247-255` |
 | HAL timebase = TIM6 (1 ms); SysTick = FreeRTOS only | `Core/Src/stm32l4xx_hal_timebase_tim.c:5,79,102`; `Core/Src/stm32l4xx_it.c:198-218` and `:257-271`; `AGENTS.md` §4 |
 | Two watchdogs run from sources that do not stop when the core sleeps: IWDG from LSI (~30.8 s guaranteed margin) and the external **STWD100** (`WD_IN` = PC15, requires an *edge* within tWD min 1.12 s) | `Core/Src/hw_watchdog.c:34-47` (timeout budget), `:113-127` (kick + STWD100), `Core/Inc/main.h:96-104` (JP1 strap, `EXT_WD_Pin`); refresh cadence 500 ms and single owner: `App/obsw/watchdog.c:412-423`; already noted in `docs/arch/README.md:80-81` |
 | The shipped SPI path *assumes* the DMA keeps progressing while the core is in the WFI sleep | comment `App/comms/radiolib_hal.cpp:194-196`; this assumption is what a deeper mode must re-validate per mode |
 
-So: sleep support in the MCU is present and unused; the one `__WFI` is an
-in-task wait that enters Sleep as a side effect and is bounded by the 1 ms
-TIM6 tick.
+The MCU capability is now used in two distinct paths: the pre-existing bounded
+DMA wait and the new mission idle Sleep entry. The latter deliberately keeps
+the timing contract unchanged and has no persistent "asleep" software state.
 
 ## 5. (d) Gap and what sleep/stop would require — with the unknowns
 
 ### Sleep path (the shallowest, spec-conformant option)
+
+**Implemented in SFW-01.8:** `idle_enter_sleep_wfi()` in the CubeMX USER CODE
+block calls `HAL_PWR_EnterSLEEPMode(PWR_MAINREGULATOR_ON,
+PWR_SLEEPENTRY_WFI)` and the hook invokes it through
+`idle_power_enter_once()`. The HAL clears `SLEEPDEEP` before executing WFI
+(`stm32l4xx_hal_pwr.c:473-480`). The host helper tests the callable/refusal
+contract, not MCU power behavior; ARM disassembly confirms that the idle hook
+reaches `idle_power_enter_once` and that `idle_enter_sleep_wfi` and
+`HAL_PWR_EnterSLEEPMode` are retained in the image.
+
+The design consequences remain:
 
 - Enter Sleep from the idle task: either `__WFI()` /
   `HAL_PWR_EnterSLEEPMode(PWR_MAINREGULATOR_ON, PWR_SLEEPENTRY_WFI)` in
@@ -136,9 +148,9 @@ TIM6 tick.
   1 kHz TIM6 tick (HAL) enabled, a WFI sleep ends after ≤1 ms — the HAL says
   it explicitly: with WFI entry "tick interrupt have to be disabled if not
   desired as the interrupt wake up source" (`stm32l4xx_hal_pwr.c:440-441`).
-  Plain WFI in the hook therefore buys tiny windows, not meaningful power
-  reduction; suppressing the TIM6 tick interacts with every `HAL_GetTick()`
-  timeout in the tree (SPI chunk timeouts, I2C/FRAM, Flash).
+  Plain WFI in the hook therefore buys tiny windows; any saving must be
+  measured, and suppressing the TIM6 tick would interact with every
+  `HAL_GetTick()` timeout in the tree (SPI chunk timeouts, I2C/FRAM, Flash).
 - **Tickless as shipped = still Sleep.** The vendored port's tickless path
   stops the SysTick (`…/ARM_CM4F/port.c:521-527`) and executes a plain `wfi`
   (`:583`); a plain WFI is Sleep because Stop requires setting `SLEEPDEEP`
@@ -178,49 +190,58 @@ TIM6 tick.
   core waits (`App/comms/radiolib_hal.cpp:9-13`), FRAM is on I2C1. In Stop
   the DMA clocks stop, so Stop may only be entered with no transfer in
   flight; no such gate exists today, and building one touches task/ISR
-  interaction (out of scope for this docs-only PR).
+  interaction (out of scope for this shallow-Sleep increment).
 - **Validation** — power draw and wake behaviour need hardware (HIL, issue
   #54). The Ceedling host suite covers arithmetic (e.g. timeout math), never
   MCU power states.
 
-## 6. (e) Recommendation
+## 6. (e) Current state and next qualification steps
 
-1. **Close T20 as a verification** (this PR): capability present,
-   implementation gap documented, and the citation "SPF §3.6.4" confirmed
-   correct against the full SPF — the §3.6 numbering clash between the two
-   delivered copies is recorded in §3.
-2. **Next minimal implementable step** (new firmware work item, requires the
-   ARM toolchain + HIL): Sleep in the idle path, with an explicit tick
-   decision —
-   (i) `WFI` in `vApplicationIdleHook`: cheap, keeps the timebase contract,
-   windows ≤1 ms (low risk, small gain); or
-   (ii) `configUSE_TICKLESS_IDLE 1` plus a defined wake timer: bigger gain,
-   touches the timebase contract (`HAL_GetTick()` users and the TIM6 tick
-   policy must be settled first).
-3. **Do not start a Stop/Standby design** before SYS/ELE answer: (a) whether
+1. **T20 remains a closed documentation verification** (PR #96): capability
+   present, and the §3.6 numbering clash recorded.
+2. **SFW-01.8 is in progress, not Done.** The minimal HAL/WFI Sleep path is
+   implemented with the existing ticks; this addresses the previously open
+   implementation choice between an empty idle loop and shallow Sleep. It does
+   not answer whether SYS requires deeper savings, and no current reduction is
+   claimed from compilation or host tests.
+3. **Do not start Stop/Standby/tickless** before SYS/ELE answer: (a) whether
    "low-power mode" in the s3 row binds the OBC MCU at all; (b) the watchdog
-   policy in low power; (c) the periodic wake source. These are blockers for
-   design, not code questions.
-4. Acceptance evidence for any power work must be measured current on
-   hardware; no host test can prove a power mode.
+   policy in low power; (c) the periodic wake source. DMA quiescence and clock
+   restoration then need a target design and tests.
+4. Target acceptance still requires measured current, observed wake on the
+   SysTick/TIM6 and radio/DMA interrupt paths, continued watchdog refresh and
+   task cleanup, and a bounded TX/RX soak. Record exact firmware and board
+   revisions. Host tests cannot establish any of these.
 
-## 7. What was not run
+## 7. Verification and unverified target behavior
 
-Docs-only PR; the machine that produced it has **no firmware toolchain** — no
-`arm-none-eabi-gcc`, no pinned `cppcheck` 2.13.0, no `ruby`/Ceedling, no
-`nix` (only host `make`/`gcc`). Per `AGENTS.md` §2 these gates are therefore
-**not run**, and no gate is claimed green:
+Verified on the SFW-01.8 code with Arm GNU 14.3.Rel1, Ceedling 1.0.1 and
+cppcheck 2.13.0:
 
-- `make release`, `make crc-stamp`, `arm-none-eabi-size` — **not run** (no
-  `arm-none-eabi-gcc`).
-- `make test` — **not run** (no Ceedling/Unity toolchain).
-- `make coverage` — **not run** (same).
-- `make cppcheck` (2.13.0 pinned) — **not run** (not installed).
-- HIL/bench power measurement — **not run** (no hardware here).
+- `make release` — exit 0; release image text 77,700 bytes before CRC stamping.
+- `make crc-stamp` — exit 0; stored CRC verified by `fw_crc_stamp`.
+- `ceedling test:test_idle_power` — 3/3 passed. Removing `enter_sleep()` as a
+  mutation produced exactly the two expected callback-count failures and exit
+  1; the source was restored byte-identically (SHA-256
+  `0315fa71879d00700a6870e641d9accad619a04a2a9fa43cf552c4bfea9e0fe6`)
+  and the test returned to 3/3.
+- `make test` — 440/440 passed, exit 0.
+- `make coverage` — enforced gate exit 0; 96% total lines in the scoped report,
+  and `idle_power.c` 100% lines/branches.
+- `make cppcheck`, `make cppcheck-canary`, `make cppcheck-includes`, and
+  `make cppcheck-includes-proof` — exit 0; 35 translation units checked, no new
+  suppression.
+- `arm-none-eabi-objdump` — `vApplicationIdleHook` branches to
+  `idle_power_enter_once`; `idle_enter_sleep_wfi` loads the HAL constants and
+  branches to `HAL_PWR_EnterSLEEPMode`. This proves link reachability, not
+  target execution.
+- `freertos.c` retains CRLF line endings (161 CRLF, zero bare LF) and
+  `git -c core.whitespace=cr-at-eol diff --check` is clean.
 
-No C source is touched. CI (firmware build, Ceedling, static-analysis, CodeQL,
-actionlint) is the authoritative gate for the head commit; it is read on the
-PR, not predicted here.
+**Not run:** no STM32 target was present. Current draw, actual WFI entry/wake,
+wake latency, watchdog refresh, radio/DMA operation across idle Sleep and idle
+cleanup on target are unverified. Stop, Standby, tickless idle and any periodic
+wake source remain unimplemented. CI must be read on the exact PR head.
 
 ## 8. Sources
 
@@ -228,6 +249,6 @@ PR, not predicted here.
   above), recovered copy under `sp_findings/spf_v3/` — **outside this repo**.
 - `RED_SPF_V3.docx.txt`, `SW_DREP_Architecture_V01.docx.txt`,
   `ELE_DREP_Architecture_V01.docx.txt` — same location.
-- Repo evidence: paths cited inline; the two `grep` commands used for the
-  negative claims ("no `HAL_PWR_Enter*` call", "no `configUSE_TICKLESS_IDLE`")
-  are quoted in the PR body.
+- Repo evidence: paths cited inline; vendored HAL `HAL_PWR_EnterSLEEPMode` and
+  the ARM disassembly for the new call path. The historical "no power-mode
+  call" grep applied to the T20 snapshot, not to this SFW-01.8 revision.

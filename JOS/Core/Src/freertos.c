@@ -25,6 +25,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "faults.h"
+#include "idle_power.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -61,6 +62,14 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName);
 void vApplicationMallocFailedHook(void);
 
 /* USER CODE BEGIN 2 */
+static void idle_enter_sleep_wfi(void)
+{
+   /* SPF V3 §3.6.4 "OBSW Design Description": shallow STM32L4 Sleep only.
+      Main regulator and both 1 kHz tick sources stay active; any enabled
+      interrupt wakes the CPU and the HAL clears SLEEPDEEP before WFI. */
+   HAL_PWR_EnterSLEEPMode(PWR_MAINREGULATOR_ON, PWR_SLEEPENTRY_WFI);
+}
+
 void vApplicationIdleHook( void )
 {
    /* vApplicationIdleHook() will only be called if configUSE_IDLE_HOOK is set
@@ -72,6 +81,7 @@ void vApplicationIdleHook( void )
    important that vApplicationIdleHook() is permitted to return to its calling
    function, because it is the responsibility of the idle task to clean up
    memory allocated by the kernel to any task that has since been deleted. */
+   (void)idle_power_enter_once(idle_enter_sleep_wfi);
 }
 /* USER CODE END 2 */
 
