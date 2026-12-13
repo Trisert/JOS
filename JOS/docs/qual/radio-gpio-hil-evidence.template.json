@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "issue": 54,
+  "operator": null,
+  "started_at": null,
+  "firmware": {
+    "commit": null,
+    "dirty": null,
+    "image_sha256": null
+  },
+  "hardware": {
+    "obc_board_revision": null,
+    "comms_board_revision": null,
+    "schematic_document": null,
+    "schematic_revision": null,
+    "setup_description": null
+  },
+  "pin_map": {
+    "CS_TTC": {
+      "observed_net": null,
+      "schematic_reference": null
+    },
+    "LoRa_Busy": {
+      "observed_net": null,
+      "schematic_reference": null
+    },
+    "GPIO_INT": {
+      "observed_net": null,
+      "schematic_reference": null
+    },
+    "LoRa_NRST": {
+      "observed_net": null,
+      "schematic_reference": null
+    }
+  },
+  "cases": [
+    {
+      "id": "pin_map",
+      "title": "Released-schematic and GPIO map confirmation",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "cold_boot",
+      "title": "Cold boot",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "radio_init",
+      "title": "Radio initialization",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "tx",
+      "title": "TX GPIO/BUSY/DIO1 sequence",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "rx_dio1",
+      "title": "RX and DIO1 interrupt",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "radio_reset",
+      "title": "Radio reset pulse and recovery",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "deploy_sampling",
+      "title": "DEPLOY_SENSE sampling in both safe fixture states",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "reset_deploy_interlock",
+      "title": "NRST pulse cannot create a deployment indication",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    }
+  ],
+  "notes": "Preparation template only. No target HIL case has been executed."
+}
