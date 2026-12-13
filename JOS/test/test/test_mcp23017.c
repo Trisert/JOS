@@ -93,7 +93,7 @@ void test_init_rejects_addresses_outside_strap_range(void)
 void test_init_probes_iocon_and_accepts_bank_zero(void)
 {
     TEST_ASSERT_EQUAL_INT(0, mcp23017_init(0x27u));
-    TEST_ASSERT_EQUAL_INT(3, reads);                  /* bank probe + OLATA + OLATB */
+    TEST_ASSERT_EQUAL_INT(5, reads);  /* bank probe + IODIRA/B + OLATA/B */
     TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_IOCON_BANK1, first_read_reg);
     TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_OLATB, last_read_reg);
     TEST_ASSERT_EQUAL_UINT8(0x27u, last_addr);
@@ -113,6 +113,24 @@ void test_init_seeds_latch_from_hardware(void)
 void test_init_fails_when_olat_is_unreadable(void)
 {
     fail_read_reg = MCP23017_REG_OLATA;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_init(ADDR));
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_write_output(0u));
+    TEST_ASSERT_EQUAL_INT(0, writes);
+
+    fail_read_reg = MCP23017_REG_OLATB;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_init(ADDR));
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_write_output(0u));
+    TEST_ASSERT_EQUAL_INT(0, writes);
+}
+
+void test_init_fails_when_direction_is_unreadable(void)
+{
+    fail_read_reg = MCP23017_REG_IODIRA;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_init(ADDR));
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_write_output(0u));
+    TEST_ASSERT_EQUAL_INT(0, writes);
+
+    fail_read_reg = MCP23017_REG_IODIRB;
     TEST_ASSERT_EQUAL_INT(-1, mcp23017_init(ADDR));
     TEST_ASSERT_EQUAL_INT(-1, mcp23017_write_output(0u));
     TEST_ASSERT_EQUAL_INT(0, writes);
@@ -142,7 +160,7 @@ void test_init_refuses_bank_one_layout(void)
     /* Bank 1: IOCON is at 0x05 with BANK set, and 0x0A is OLATA (clear).
      * Reading only 0x0A would wrongly accept this device. */
     regs[MCP23017_REG_IOCON_BANK1] = MCP23017_IOCON_BANK;
-    regs[MCP23017_REG_IOCON] = 0u;
+    regs[0x0A] = 0u;  /* bank-1 OLATA: BANK bit must not be read here */
     TEST_ASSERT_EQUAL_INT(-1, mcp23017_init(ADDR));
     TEST_ASSERT_EQUAL_INT(-1, mcp23017_write_output(0u));
     TEST_ASSERT_EQUAL_INT(0, writes);
@@ -204,6 +222,7 @@ void test_output_latches_and_input_merge_ports(void)
     TEST_ASSERT_EQUAL_UINT8(0x34u, regs[MCP23017_REG_OLATA]);
     TEST_ASSERT_EQUAL_UINT8(0x12u, regs[MCP23017_REG_OLATB]);
 
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(MCP23017_INPUT_MASK));
     regs[MCP23017_REG_GPIOA] = 0x78u;
     regs[MCP23017_REG_GPIOB] = 0x56u;
     TEST_ASSERT_EQUAL_INT(0, mcp23017_read_input(&value));
@@ -275,6 +294,7 @@ void test_get_pin_reads_correct_port_and_bit(void)
     int high = -1;
 
     init_ok();
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(MCP23017_INPUT_MASK));
     regs[MCP23017_REG_GPIOA] = 0x08u;
     regs[MCP23017_REG_GPIOB] = 0x40u;
     TEST_ASSERT_EQUAL_INT(0, mcp23017_get_pin(3u, &high));
@@ -308,6 +328,7 @@ void test_read_input_masks_output_only_pins(void)
     uint16_t value = 0u;
 
     init_ok();
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(MCP23017_INPUT_MASK));
     regs[MCP23017_REG_GPIOA] = 0xFFu;
     regs[MCP23017_REG_GPIOB] = 0xFFu;
     TEST_ASSERT_EQUAL_INT(0, mcp23017_read_input(&value));
@@ -370,6 +391,7 @@ void test_get_pin_refuses_bad_arguments_and_bus_error(void)
     init_ok();
     TEST_ASSERT_EQUAL_INT(-1, mcp23017_get_pin(MCP23017_PIN_COUNT, &high));
     TEST_ASSERT_EQUAL_INT(-1, mcp23017_get_pin(0u, NULL));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(MCP23017_INPUT_MASK));
     fail_read_reg = MCP23017_REG_GPIOB;
     TEST_ASSERT_EQUAL_INT(-1, mcp23017_get_pin(8u, &high));
     TEST_ASSERT_EQUAL_INT(7, high);
@@ -385,6 +407,79 @@ void test_close_disables_all_operations(void)
     TEST_ASSERT_EQUAL_INT(-1, mcp23017_read_input(&value));
     TEST_ASSERT_EQUAL_INT(0, writes);
     TEST_ASSERT_EQUAL_INT(0, reads);
+}
+
+void test_set_pin_refuses_pin_configured_as_input(void)
+{
+    init_ok();
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(MCP23017_INPUT_MASK));
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_pin(0u, 1));
+    TEST_ASSERT_EQUAL_UINT8(0u, regs[MCP23017_REG_OLATA]);
+}
+
+void test_partial_direction_write_invalidates_direction_until_recovery(void)
+{
+    init_ok();
+    fail_write_reg = MCP23017_REG_IODIRB;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_direction(0x0000u));
+    fail_write_reg = 0xFFu;
+
+    /* IODIRA may have changed while IODIRB stayed behind: no pin direction is
+     * trustworthy until both writes succeed again. */
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_pin(0u, 1));
+    TEST_ASSERT_EQUAL_UINT8(0u, regs[MCP23017_REG_OLATA]);
+
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(0x0000u));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_pin(0u, 1));
+    TEST_ASSERT_EQUAL_UINT8(1u, regs[MCP23017_REG_OLATA]);
+}
+
+void test_first_direction_write_failure_invalidates_direction_until_recovery(void)
+{
+    init_ok();
+    fail_write_reg = MCP23017_REG_IODIRA;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_direction(0x0000u));
+    fail_write_reg = 0xFFu;
+
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_pin(0u, 1));
+    TEST_ASSERT_EQUAL_UINT8(0u, regs[MCP23017_REG_OLATA]);
+
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(0x0000u));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_pin(0u, 1));
+    TEST_ASSERT_EQUAL_UINT8(1u, regs[MCP23017_REG_OLATA]);
+}
+
+void test_get_pin_refuses_output_pin(void)
+{
+    int high = 7;
+
+    init_ok();
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(0x0000u));
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_get_pin(0u, &high));
+    TEST_ASSERT_EQUAL_INT(7, high);
+}
+
+void test_read_input_masks_pins_configured_as_outputs(void)
+{
+    uint16_t value = 0xAAAAu;
+
+    init_ok();
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(0x0001u));
+    regs[MCP23017_REG_GPIOA] = 0xFFu;
+    regs[MCP23017_REG_GPIOB] = 0x00u;
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_read_input(&value));
+    TEST_ASSERT_EQUAL_HEX16(0x0001u, value);
+}
+
+void test_init_seeds_direction_from_hardware(void)
+{
+    regs[MCP23017_REG_IODIRA] = 0x01u;
+    regs[MCP23017_REG_IODIRB] = 0x00u;
+    init_ok();
+
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_pin(0u, 1));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_pin(1u, 1));
+    TEST_ASSERT_EQUAL_UINT8(0x02u, regs[MCP23017_REG_OLATA]);
 }
 
 void test_flight_backend_fails_closed_in_host_build(void)

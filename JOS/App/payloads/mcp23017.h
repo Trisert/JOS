@@ -7,7 +7,9 @@
  *
  * This module owns the expander register state. The mapping from its 16
  * output pins to individual chip-selects is an ICD decision and is kept
- * outside this driver.
+ * outside this driver. It is NOT internally thread/ISR safe: before the first
+ * flight caller, exactly one task must own every public call (including init
+ * and close), with an external mutex if another task could use the driver.
  */
 #ifndef MCP23017_H
 #define MCP23017_H
@@ -30,7 +32,6 @@
 #define MCP23017_REG_GPIOB  0x13u
 #define MCP23017_REG_OLATA  0x14u
 #define MCP23017_REG_OLATB  0x15u
-#define MCP23017_REG_IOCON  0x0Au
 /* BANK=1 moves IOCON to 0x05/0x15 (MCP23017 datasheet, register map).
  * Reading 0x05 is a read-only way to tell the two maps apart: it is IOCON
  * with BANK=1, and GPINTENB (zero at power-on) with BANK=0. Reading 0x0A
@@ -53,33 +54,39 @@ typedef struct {
     mcp23017_read_fn read;
 } mcp23017_bus_ops_t;
 
-/* Probe the device, seed the output cache from OLAT, and latch its address.
- * Refuses an out-of-range address (no truncation), a missing device, a bank-1
- * device or an unreadable OLAT. A failed init leaves the driver deconfigured:
- * earlier address and cache are dropped before any probe runs. */
+/* Probe the device, seed direction from IODIR and the output cache from OLAT,
+ * then latch its address. Refuses an out-of-range address (no truncation), a
+ * missing device, a bank-1 device or unreadable state. A failed init leaves
+ * the driver deconfigured: earlier address and caches are dropped first. */
 int mcp23017_init(unsigned int addr);
 
-/* Forget the address and the cached latch. Every operation refuses until init
- * succeeds again. */
+/* Forget the address and cached direction/latch. Every operation refuses until
+ * init succeeds again. */
 void mcp23017_close(void);
 
 /* 1 = input, 0 = output, bit n = pin n. Refuses an input request on GPA7/GPB7,
- * which are output-only. */
+ * which are output-only. A partial/failed write invalidates the direction
+ * cache; dependent operations refuse until both IODIR writes succeed. */
 int mcp23017_set_direction(uint16_t mask);
 
-/* Write both output latches (bit n = pin n). A failed byte marks the cache
- * unknown, so set_pin refuses until a full write or init succeeds. */
+/* Write both output latches (bit n = pin n). This is two separate I2C writes,
+ * NOT an atomic 16-pin update: a transient mixed old/new state is possible and
+ * any failure invalidates the latch cache. Callers must account for that when
+ * assigning chip-selects across ports. */
 int mcp23017_write_output(uint16_t value);
 
-/* Read both GPIO ports (bit n = pin n). Bits 7 and 15 are output-only and read
- * as 0. */
+/* Read both GPIO ports and mask output-only pins plus pins configured as
+ * outputs. Requires a known direction; output is written only on success. */
 int mcp23017_read_input(uint16_t *value);
 
 /* Modify one output pin without disturbing the other latch byte. Refuses when
- * the cache is unknown (a previous failed write). */
+ * direction/latch are unknown or when the selected pin is configured input.
+ * GPA7/GPB7 remain legal outputs regardless of their IODIR bits. */
 int mcp23017_set_pin(int pin, int high);
 
-/* Read one input pin; *high is written only on success. Refuses GPA7/GPB7. */
+/* Read one input pin; *high is written only on success. Refuses GPA7/GPB7,
+ * unknown direction and pins configured as outputs (GPIO would return the
+ * output latch, not an external input sample). */
 int mcp23017_get_pin(int pin, int *high);
 
 #ifdef HOST_UNIT_TEST

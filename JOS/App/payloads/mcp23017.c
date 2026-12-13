@@ -70,12 +70,18 @@ static uint16_t s_latch;
 /* 0 when the cached latch may not match the hardware: a write failed after the
  * chip may have applied it, so the next set_pin would clobber unknown outputs. */
 static int s_latch_valid;
+/* Direction is read from the device at init and updated only after both IODIR
+ * writes succeed. Any partial/failed direction write makes it unknown. */
+static uint16_t s_direction;
+static int s_direction_valid;
 
 static void forget(void)
 {
     s_addr = 0u;
     s_latch = 0u;
     s_latch_valid = 0;
+    s_direction = 0u;
+    s_direction_valid = 0;
 }
 
 #ifdef HOST_UNIT_TEST
@@ -98,6 +104,8 @@ static int configured(void)
 int mcp23017_init(unsigned int addr)
 {
     uint8_t iocon = 0u;
+    uint8_t iodira = 0u;
+    uint8_t iodirb = 0u;
     uint8_t olata = 0u;
     uint8_t olatb = 0u;
 
@@ -116,6 +124,14 @@ int mcp23017_init(unsigned int addr)
     if ((iocon & MCP23017_IOCON_BANK) != 0u) {
         return -1;
     }
+    /* Cache the real direction as well as the latches. Writing OLAT on an
+     * input-only power-on device is not evidence that a pin was driven. */
+    if (g_ops->read((uint8_t)addr, MCP23017_REG_IODIRA, &iodira) != 0) {
+        return -1;
+    }
+    if (g_ops->read((uint8_t)addr, MCP23017_REG_IODIRB, &iodirb) != 0) {
+        return -1;
+    }
     /* Warm reset keeps the expander's latches while the MCU forgets them.
      * Seed the cache from the hardware instead of assuming zero. */
     if (g_ops->read((uint8_t)addr, MCP23017_REG_OLATA, &olata) != 0) {
@@ -124,6 +140,8 @@ int mcp23017_init(unsigned int addr)
     if (g_ops->read((uint8_t)addr, MCP23017_REG_OLATB, &olatb) != 0) {
         return -1;
     }
+    s_direction = (uint16_t)((uint16_t)iodira | ((uint16_t)iodirb << 8));
+    s_direction_valid = 1;
     s_latch = (uint16_t)((uint16_t)olata | ((uint16_t)olatb << 8));
     s_latch_valid = 1;
     s_addr = (uint8_t)addr;
@@ -146,12 +164,17 @@ int mcp23017_set_direction(uint16_t mask)
     }
     if (g_ops->write(s_addr, MCP23017_REG_IODIRA,
                      (uint8_t)(mask & 0xFFu)) != 0) {
+        s_direction_valid = 0;
         return -1;
     }
     if (g_ops->write(s_addr, MCP23017_REG_IODIRB,
                      (uint8_t)(mask >> 8)) != 0) {
+        /* Port A may have changed while port B kept its old direction. */
+        s_direction_valid = 0;
         return -1;
     }
+    s_direction = mask;
+    s_direction_valid = 1;
     return 0;
 }
 
@@ -184,7 +207,7 @@ int mcp23017_read_input(uint16_t *value)
     uint8_t a = 0u;
     uint8_t b = 0u;
 
-    if ((value == NULL) || !configured()) {
+    if ((value == NULL) || !configured() || !s_direction_valid) {
         return -1;
     }
     if (g_ops->read(s_addr, MCP23017_REG_GPIOA, &a) != 0) {
@@ -193,8 +216,10 @@ int mcp23017_read_input(uint16_t *value)
     if (g_ops->read(s_addr, MCP23017_REG_GPIOB, &b) != 0) {
         return -1;
     }
-    /* Bits 7 and 15 are output-only pins, never inputs. */
-    *value = (uint16_t)(((uint16_t)a | ((uint16_t)b << 8)) & MCP23017_INPUT_MASK);
+    /* Report input-capable pins only: output-only GPA7/GPB7 and every pin
+     * currently configured as output read as zero in this input snapshot. */
+    *value = (uint16_t)(((uint16_t)a | ((uint16_t)b << 8)) & s_direction &
+                        MCP23017_INPUT_MASK);
     return 0;
 }
 
@@ -202,13 +227,19 @@ int mcp23017_set_pin(int pin, int high)
 {
     uint8_t reg;
     uint8_t value;
+    uint16_t pin_mask;
 
     if ((pin < 0) || (pin >= (int)MCP23017_PIN_COUNT) || !configured()) {
         return -1;
     }
-    /* After a failed write the cache may not match the hardware; refuse rather
-     * than clobber outputs the caller believes are committed. */
-    if (!s_latch_valid) {
+    pin_mask = (uint16_t)(1u << pin);
+    /* After a failed write the latch/direction caches may not match hardware;
+     * refuse rather than clobber outputs or claim an input pin was driven.
+     * GPA7/GPB7 are output-only regardless of their IODIR bits. */
+    if (!s_latch_valid || !s_direction_valid) {
+        return -1;
+    }
+    if (((pin & 7) != 7) && ((s_direction & pin_mask) != 0u)) {
         return -1;
     }
     if (pin < 8) {
@@ -251,6 +282,12 @@ int mcp23017_get_pin(int pin, int *high)
     }
     /* GPA7/GPB7 are output-only; they cannot be read as inputs. */
     if ((pin & 7) == 7) {
+        return -1;
+    }
+    /* GPIO reads an output latch for output pins; do not present that as an
+     * external input sample. Direction must also be known after every write. */
+    if (!s_direction_valid ||
+        ((s_direction & (uint16_t)(1u << pin)) == 0u)) {
         return -1;
     }
     reg = (pin < 8) ? MCP23017_REG_GPIOA : MCP23017_REG_GPIOB;
