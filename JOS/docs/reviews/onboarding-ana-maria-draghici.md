@@ -1,19 +1,24 @@
 ﻿# Onboarding review — spi_dma_sched.h / test_spi_dma.c
 
-**Autore:** Ana Maria Draghici  
-**Verdetto: Comment** — review esplorativa di onboarding: nessun bug critico bloccante rilevato; le criticità riguardano il calcolo/validazione dei parametri di timeout e le lacune di copertura nei test.
+**Autrice:** Ana Maria Draghici
+**Verdetto: Comment**
 
-## Domanda guida
-- **Messaggio che finisce sul confine `0xFFFF`?** Sì, sul primo confine: `test_dma_chunk_count_exact_max_is_one_chunk` verifica `0xFFFF` → `1` chunk e `test_dma_chunk_count_max_plus_one_is_two_chunks` verifica `0x10000` (`65536`) → `2` chunk. Mancano multipli esatti maggiori (es. `0x1FFFE` = `2 * 0xFFFF` → `2` chunk) e il controllo pratico dello slicing/residuo nel chiamante.
-- **Il timeout derivato dal baud può scadere prima che il DMA finisca?** Con `80 MHz` / `8` (`10 Mbit/s`) e `margin_ms = 25` su `65535` byte no (`~52,4 ms` sul filo + `25 ms` margine). Può però scadere prima della fine se `margin_ms` è `0` o troppo basso rispetto a latenza/overhead reale, se la divisione intera tronca a `0` il tempo sul filo su trasferimenti brevi,  o se `presc_div` non corrisponde a quello programmato.
+**Riassunto:** il calcolo dei chunk è corretto e il codice è semplice da testare su PC. Il punto debole è il timeout: con clock o prescaler a 0 restituisce in silenzio solo il margine, troppo corto per un chunk grande. Nei test mancano i confini successivi a `0xFFFF`.
+
+## Domande guida
+
+**1. I test coprono il messaggio che finisce esattamente sul confine `0xFFFF`?**
+Sì, il primo confine: `0xFFFF` → 1 chunk e `0xFFFF + 1` (65536) → 2 chunk. Non sono testati i confini successivi.
+
+**2. Il timeout derivato dal baud può scadere prima che il DMA finisca?**
+Nel caso di riferimento (80 MHz, prescaler 8, 65535 byte, margine 25 ms) no: servono ~52,4 ms e il timeout è ~77 ms. Può però scadere prima se, per esempio, `pclk_hz` o `presc_div` valgono 0; o se `margin_ms` è molto basso, ma dipende da cosa passa il chiamante.
 
 ## spi_dma_sched.h (`JOS/App/comms/spi_dma_sched.h`)
 
-
-- 🟡 **Possibile overflow vicino a `SIZE_MAX` su host a 64 bit** (righe 24–26): `(uint64_t)len + (uint64_t)chunk_max - 1U` evita l'overflow a 32 bit nei casi ordinari, ma con `len` prossimo a `SIZE_MAX` su sistemi a 64 bit può andare in overflow.
-- 🟢 **Header puro senza dipendenze e guardie contro la divisione per zero** (righe 1–47): privo di dipendenze da HAL, RadioLib o FreeRTOS, testabile su host con Ceedling, con aritmetica intermedia a 64 bit e controlli su `chunk_max == 0U`, `pclk_hz == 0U` e `presc_div == 0U`.
+- 🟠 **Con clock o prescaler a 0 il timeout diventa solo il margine** (righe 39–41): la funzione restituisce `margin_ms` (25 ms). Per un chunk da 65535 byte a 10 Mbit/s ne servono ~52, quindi un DMA corretto verrebbe visto come scaduto. Non viene segnalato nessun errore e il comportamento non è scritto nel commento. Probabilmente nel codice reale questi valori non sono mai 0.
+- 🟢 **Header semplice e testabile** (righe 1–47): nessuna dipendenza da HAL, RadioLib o FreeRTOS, quindi si testa su PC con Ceedling. L'aritmetica a 64 bit evita overflow in `len + chunk_max - 1` e in `wire_ms`, e c'è la guardia contro la divisione per zero.
 
 ## test_spi_dma.c (`JOS/test/test/test_spi_dma.c`)
 
-- 🟡 **Casi limite e di timeout non coperti nei test** (righe 13–75): mancano test con `margin_ms = 0` o margine minimo/insufficiente (tutti usano `25U`), multipli successivi di `0xFFFF` come `0x1FFFE` (`→ 2` chunk) e `0x1FFFF` (`→ 3` chunk), `chunk_max` piccolo (es. `1U`), `len` vicini a `SIZE_MAX`/`UINT32_MAX`, e `chunk_len = 0U` o `chunk_len > 0xFFFFU` sul timeout; migliora la completezza della suite, ma di per sé l'assenza del test non è un bug di correttezza o sicurezza.
-- 🟢 **Confini iniziali, guardie a zero e valori di riferimento verificati** (righe 13–75): coperti `len = 0`, `1`, `0xFFFF`, `0x10000` (`65536`), `chunk_max = 0`, `pclk_hz = 0`, `presc_div = 0` e scala con prescaler lento (`256` vs `8`), con riferimenti numerici coerenti (`~52,4 ms` + `25 ms` ≈ `77 ms`).
+- 🟡 **Mancano i confini successivi** (righe 13–44): nessun test per `2 * 0xFFFF` (→ 2 chunk) e `2 * 0xFFFF + 1` (→ 3 chunk). Facendo il calcolo a mano la formula è giusta, ma se in futuro qualcuno la modifica e sbaglia proprio lì, i test non se ne accorgerebbero.
+- 🟢 **Casi limite e riferimenti numerici chiari** (righe 13–68): sono coperti `len = 0`, `1`, `0xFFFF`, `0xFFFF + 1` e `chunk_max = 0`. I commenti spiegano da dove arrivano i valori (80 MHz / 8 = 10 Mbit/s, 52,4 ms + 25 ms ≈ 77 ms) e il test con prescaler 256 verifica che il timeout cresca con il baud più lento.
