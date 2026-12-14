@@ -48,6 +48,11 @@ def template() -> dict[str, Any]:
             "comms_board_revision": None,
             "schematic_document": None,
             "schematic_revision": None,
+            "comms_schematic_document": None,
+            "comms_schematic_revision": None,
+            "j6_harness_document": None,
+            "j6_harness_revision": None,
+            "deploy_fixture_procedure": None,
             "setup_description": None,
         },
         "pin_map": {
@@ -222,6 +227,11 @@ def completion_errors(document: dict[str, Any]) -> list[str]:
         "comms_board_revision",
         "schematic_document",
         "schematic_revision",
+        "comms_schematic_document",
+        "comms_schematic_revision",
+        "j6_harness_document",
+        "j6_harness_revision",
+        "deploy_fixture_procedure",
         "setup_description",
     ):
         _required_text(errors, hardware, key, "hardware")

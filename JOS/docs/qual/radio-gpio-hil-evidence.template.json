@@ -13,6 +13,11 @@
     "comms_board_revision": null,
     "schematic_document": null,
     "schematic_revision": null,
+    "comms_schematic_document": null,
+    "comms_schematic_revision": null,
+    "j6_harness_document": null,
+    "j6_harness_revision": null,
+    "deploy_fixture_procedure": null,
     "setup_description": null
   },
   "pin_map": {

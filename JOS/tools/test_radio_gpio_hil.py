@@ -33,8 +33,13 @@ class RadioGPIOEvidenceTest(unittest.TestCase):
         document["hardware"] = {
             "obc_board_revision": "synthetic-OBC",
             "comms_board_revision": "synthetic-COMMS",
-            "schematic_document": "synthetic schematic",
-            "schematic_revision": "synthetic rev",
+            "schematic_document": "synthetic OBC schematic",
+            "schematic_revision": "synthetic OBC rev",
+            "comms_schematic_document": "synthetic COMMS schematic",
+            "comms_schematic_revision": "synthetic COMMS rev",
+            "j6_harness_document": "synthetic J6 harness",
+            "j6_harness_revision": "synthetic harness rev",
+            "deploy_fixture_procedure": "synthetic passive fixture procedure",
             "setup_description": "validator fixture only; no hardware",
         }
         for pin in hil.PINS:
@@ -112,6 +117,18 @@ class RadioGPIOEvidenceTest(unittest.TestCase):
             document["cases"][0]["evidence"][0]["path"] = "../outside.log"
             errors = hil.validate_document(document, root)
             self.assertTrue(any("escapes the evidence root" in error for error in errors))
+
+    def test_completion_requires_comms_harness_and_fixture_procedure(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            document = self._complete_synthetic_record(root)
+            document["hardware"]["comms_schematic_document"] = None
+            document["hardware"]["j6_harness_document"] = None
+            document["hardware"]["deploy_fixture_procedure"] = None
+            errors = hil.completion_errors(document)
+            self.assertTrue(any("comms_schematic_document" in error for error in errors))
+            self.assertTrue(any("j6_harness_document" in error for error in errors))
+            self.assertTrue(any("deploy_fixture_procedure" in error for error in errors))
 
     def test_cli_distinguishes_valid_template_from_complete(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

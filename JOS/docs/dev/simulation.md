@@ -32,10 +32,12 @@ scope](ci-and-verification.md).
    pass to close a hardware or ICD blocker.
 4. For actual target HIL, use the acceptance criteria and wiring evidence tied
    to the relevant task/issue. Radio GPIO bring-up remains blocked pending the
-   OBC schematic and representative hardware (`TASKS.md`, issue #54). The
-   preparation package is in [`../qual/radio-gpio-hil.md`](../qual/radio-gpio-hil.md):
-   it defines RG-01 through RG-08 and a hashed-evidence record, but contains no
-   target results and cannot close the hardware gate.
+   released OBC/COMMS schematic and representative hardware (`TASKS.md`, issue
+   #54). The 2026-12-14 CAD review found only a mechanical assembly draft
+   (`Assembly_V6_bozza.step`) and OBC V2.0 fabrication gerbers with no radio or
+   deployment nets (radio via J6/COMMS), so the preparation package in
+   [`../qual/radio-gpio-hil.md`](../qual/radio-gpio-hil.md) keeps every case
+   `NOT_RUN`; it cannot close the hardware gate.
 
 The STM32 flight build and CRC stamping procedure is in
 [`building.md`](building.md).
