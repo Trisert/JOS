@@ -3,8 +3,11 @@
 
 #include <stdbool.h>
 
-/* Target-specific entry primitive supplied by the caller. It must return after
- * the interrupt wake so the FreeRTOS idle task can perform deferred cleanup. */
+/* Target-specific entry primitive supplied by the caller. It must be called
+ * from task context (not an ISR) and must return after the interrupt wake so
+ * the FreeRTOS idle task can perform deferred cleanup. The caller must keep a
+ * periodic tick or another bounded wake source: an interrupt serviced between
+ * the wake decision and WFI is otherwise unbounded. */
 typedef void (*idle_power_entry_t)(void);
 
 /* Enter the shallow idle Sleep path once through the supplied primitive.

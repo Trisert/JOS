@@ -26,6 +26,12 @@
 /* USER CODE BEGIN Includes */
 #include "faults.h"
 #include "idle_power.h"
+
+/* This hook relies on the 1 kHz tick to bound WFI wakeups. Enabling tickless
+ * idle without replacing the wake/timebase contract would remove that bound. */
+#if (configUSE_TICKLESS_IDLE != 0)
+#error "SFW-01.8 shallow Sleep requires a running tick; re-evaluate tickless idle first."
+#endif
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/

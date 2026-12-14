@@ -113,7 +113,7 @@ finding, a citation read from a single copy of the corpus.)
 | Fact | Evidence |
 |------|----------|
 | FreeRTOS idle hook **enabled and now enters shallow Sleep** through the HAL on every iteration; WFI returns after an enabled interrupt so idle cleanup can continue | `JOS/Core/Inc/FreeRTOSConfig.h:85` (`configUSE_IDLE_HOOK 1`); `JOS/Core/Src/freertos.c:64-85`; target wrapper in `App/obsw/idle_power.c` |
-| Tickless idle **not configured**: `configUSE_TICKLESS_IDLE` absent from `FreeRTOSConfig.h` → kernel default `0`; this change does not suppress either tick | `Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h:761-762`; the tickless hook only compiles when enabled (`…/ARM_CM4F/port.c:508-510`, `__attribute__((weak))`) |
+| Tickless idle **not configured**: `configUSE_TICKLESS_IDLE` absent from `FreeRTOSConfig.h` → kernel default `0`; this change does not suppress either tick, and `freertos.c` now rejects a non-zero value at compile time | `Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h:761-762`; the tickless hook only compiles when enabled (`…/ARM_CM4F/port.c:508-510`, `__attribute__((weak))`); guard in `Core/Src/freertos.c` |
 | One mission idle power-mode entry now exists; **zero** `HAL_PWR_EnterSTOPMode`, `HAL_PWREx_EnterSTOP*`, Standby or Shutdown calls were added | `Core/Src/freertos.c` (`HAL_PWR_EnterSLEEPMode`); other PWR uses remain voltage scaling, clock enable and backup-domain unlock |
 | CPU remains at VOS1 + MSI→PLL 80 MHz, Flash latency 4; no Low-power Run transition is attempted | `Core/Src/main.c:314` (`SystemClock_Config`), `:321-324`, MSI range 6 / PLL ×40 ÷2 at `:332-337`, `:354` (`FLASH_LATENCY_4`) |
 | The SPI1 DMA chunk wait also uses `__WFI()`, independently of the new idle Sleep path; it remains bounded by the baud-derived timeout and wakes on DMA IRQ or TIM6 tick | `App/comms/radiolib_hal.cpp:201`; rationale `:9-13` and `:194-196`; timeout `:184`, guard `:197-199`; DMA IRQs `Core/Src/stm32l4xx_it.c:247-255` |
@@ -137,6 +137,14 @@ PWR_SLEEPENTRY_WFI)` and the hook invokes it through
 contract, not MCU power behavior; ARM disassembly confirms that the idle hook
 reaches `idle_power_enter_once` and that `idle_enter_sleep_wfi` and
 `HAL_PWR_EnterSLEEPMode` are retained in the image.
+
+The tick stays active, so an interrupt serviced between the idle hook entry and
+WFI can delay the next wake by at most one 1 kHz tick. `Core/Src/freertos.c`
+now has a compile-time guard that rejects `configUSE_TICKLESS_IDLE != 0`; a
+future tickless change must first replace that bound with an explicit wake
+timer and re-validate the timebase, watchdog and DMA assumptions. This is a
+code-level guard only: wake latency and current draw remain unmeasured until
+target HIL.
 
 The design consequences remain:
 
