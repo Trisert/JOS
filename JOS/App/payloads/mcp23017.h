@@ -60,7 +60,9 @@ typedef struct {
 /* Probe the device, seed direction from IODIR and the output cache from OLAT,
  * then latch its address. Refuses an out-of-range address (no truncation), a
  * missing device, a bank-1 device or unreadable state. A failed init leaves
- * the driver deconfigured: earlier address and caches are dropped first. */
+ * the driver deconfigured: earlier address and caches are dropped first.
+ * Power-on IODIR is 0xFF, so the seeded direction is all-input; set_direction()
+ * must make a pin an output before set_pin() will drive it. */
 int mcp23017_init(unsigned int addr);
 
 /* Forget the address and cached direction/latch. Every operation refuses until
