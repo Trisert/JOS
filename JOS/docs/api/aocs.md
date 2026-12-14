@@ -20,7 +20,7 @@ The SPF's subsystem interface table is explicit about the split:
 |---|---|---|
 | OBC | STM32L496VGT3, 4 Mbit FRAM, 4x TMP1827 | — |
 | **AOCS** | **STM32L496VGT3, 2x IMU+MAG, magnetorquers** | **Subsystem SPI (slave)** |
-| EPS / PDU | STM32L496VGT3 (SPF V3/ELE DREP; contested — SPF V00 29/11 says STM32L1, see issue #94), MP2650, BQ76905, LTC4368 | Subsystem SPI (slave) |
+| EPS / PDU | STM32L496VGT3 (SPF V3 Table 3.9/ELE DREP; contested — SPF V3 itself also says STM32L1 at Table 1.10/Table 2.2/§3.6.4, and SPF V00 29/11 says STM32L1; see issue #94), MP2650, BQ76905, LTC4368 | Subsystem SPI (slave) |
 
 So: the satellite carries a **separate AOCS board with its own STM32L496VGT3**.
 B-dot and the nadir-pointing EKF execute *there*. On the subsystem SPI the

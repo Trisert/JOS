@@ -1,71 +1,153 @@
-# Issue #94 update — draft, not posted
+# Issue #94 update — draft, NOT POSTED
 
-Status: **draft only.** This text was prepared from the 2026-12-14 read-only
-SharePoint review. It has **not** been posted to GitHub and issue #94 has not
-been modified or closed. It is stored in the repo so the update can be
+Status: **draft only — NOT POSTED.** This text was prepared from the 2026-12-14
+read-only SharePoint review. It has **not** been posted to GitHub and issue #94
+has not been modified or closed. It is stored in the repo so the update can be
 reviewed and published by a human.
 
 ## Proposed issue comment
 
-> **Update from the 2026-12-14 document review — gas gauge resolved, EPS MCU
-> still open.**
+> **Update from the 2026-12-14 document review — questions 1 and 2 remain OPEN.**
 >
-> **1. Gas gauge — can be closed as BQ76905.** The newer ELE requirement set
-> (`Schede.xlsx`, 2026-12-12) is consistent with SPF V3:
-> - `CELLHOLDER-REQ-004`: the Cell Holder measures both series-group voltages
->   and pack current, supports balancing, and connects its **BQ76905** monitor
->   to the EPS over I2C.
-> - `CELLHOLDER-REQ-012`: BQ76905 I2C to `MONITOR_SCL`/`MONITOR_SDA` on
->   J9.13/J9.14 through 1 kΩ series resistors.
-> - `EPS-REQ-009`: the EPS measures through the Cell Holder monitor on
->   `MONITOR_SCL`/`MONITOR_SDA`.
+> **1. EPS MCU — OPEN. The corpus contradicts itself, including inside SPF V3.**
 >
-> `BQ27441` appears only in older text (`SW_DREP_Architecture_V01` and
-> `SPF V00`, 2026-11-29: "Battery State of Charge (BQ27441 Gas Gauge via
-> EPS)"). Treat those as stale. ELE's formal confirmation is still welcome,
-> but the documents no longer conflict on the monitor.
+> Reading A — STM32L496VGT3 / STM32L4:
+> - `SPF V3`, Table 3.9 – EPS Overview, extract line 1848:
+>   `EPS / PDU | STM32L496VGT3, MP2650 charger, BQ76905 monitor, LTC4368 protections`.
+> - `SPF V3`, Table 3.13 – Batteries characteristics, paragraph following the
+>   table, extract line 2014: "The control and monitoring functions are performed
+>   by the STM32L4 microcontroller mounted on the EPS board." (Also extract
+>   line 1513 and extract line 2209: the three primary subsystem boards (OBC,
+>   AOCS, EPS) are "all built around the same STM32L4 microcontroller family".)
+> - `ELE_DREP_Architecture_V01`, "EPS board specifications", extract line 180:
+>   "The EPS/PDU board embeds the STM32L496VGT3 microcontroller, the MP2650
+>   battery charger, and the BQ76905 battery monitor."
+> - `ELE_DREP_Architecture_V01`, "I2C for on-board peripherals", extract
+>   line 232: "On the EPS board, I2C connects the STM32L496 to the BQ76905
+>   battery monitor."
+> - `ELE_DREP_Architecture_V01`, "Microcontroller architecture", extract
+>   line 268: "All three primary subsystem boards (OBC, AOCS, EPS) are built
+>   around the same STM32L496VGT3 microcontroller from STMicroelectronics."
+> - `ELE_DREP_Architecture_V01`, "System summary" table, extract line 310:
+>   `EPS / PDU | STM32L496VGT3, MP2650 charger, BQ76905 monitor, LTC4368 protections`.
 >
-> **2. EPS MCU — still open, and the newest SYS document says STM32L1.**
-> - `SPF V00` (2026-11-29, Jacopo Coccimiglio) says "EPS MCU (STM32L1 BMS)"
->   and "the EPS STM32L1".
-> - SPF V3 Tab. 3.9 says `EPS/PDU | STM32L496VGT3`, and the same document
->   says the three primary subsystem boards are all STM32L4.
-> - `ELE_DREP_Architecture_V01` says STM32L496VGT3.
-> - `Schede.xlsx` does not name any EPS MCU.
-> - There is no EPS BOM, gerber or schematic in SharePoint (the EPS was not
->   in the April order).
+> Reading B — STM32L1:
+> - `SPF V3` contradicts itself: Table 1.10 – Subsystems State Table, extract
+>   line 745: `EPS MCU (STM32L1 BMS)`.
+> - `SPF V3`, Table 2.2 – Operability Table (ST[12] On-Board Monitoring),
+>   extract line 1061: "Battery SoC thresholds (B_OPOK, B_COMMOK, B_CRIT,
+>   B_SCRIT) are continuously monitored by the EPS STM32L1 and communicated to
+>   the OBC via SPI."
+> - `SPF V3`, §3.6.4 OBSW Design Description, "Interrupt-driven communication",
+>   extract line 2295: `OBC ↔ EPS / BMS STM32L1 (SPI subsystem bus via Y− backbone)`.
+> - `SPF V00` (`SYS_SPF_SatelliteProjectFile_V00`), Table 2.8 – Subsystem states
+>   per operational mode, extract line 536: `EPS MCU (STM32L1 BMS)`.
+> - `SPF V00`, Table 3.2 – Operability of the service types, extract line 836:
+>   "Battery SoC thresholds (B_OPOK, B_COMMOK, B_CRIT, B_SCRIT) are continuously
+>   monitored by the EPS STM32L1 and communicated to the OBC via SPI."
+> - `SW_DREP_Architecture_V01`, §2.1 Multi-processor architecture, extract
+>   line 106: `STM32L1 | EPS board`.
+> - `SW_DREP_Architecture_V01`, §3.2 Interrupt-driven communication, extract
+>   line 168: `OBC ↔ EPS / BMS STM32L1 (SPI subsystem bus via Y− backbone)`.
+> - `SW_DREP_Architecture_V01`, §3.6 Battery management integration, extract
+>   line 233: "...provided by the BQ27441 Gas Gauge via the EPS STM32L1 over the
+>   subsystem SPI bus..."
+> - `SW_DREP_Architecture_V01`, §11.5 bms.h — battery management interface,
+>   extract line 1062: "...query the BQ27441 Gas Gauge on the EPS STM32L1."
 >
-> So the newest SYS document points to **L1**, while SPF V3/ELE point to
-> **L496**. This is a genuine SYS/ELE decision; it cannot be resolved from the
-> corpus. Please confirm the EPS MCU part number from a released EPS
-> schematic or BOM.
+> `Schede.xlsx` does not name an EPS MCU. No EPS BOM, gerber or schematic exists
+> in the recovered SharePoint corpus (the EPS was not in the April order). This
+> is both an internal contradiction in SPF V3 and a cross-document contradiction
+> (`SPF V3` / `ELE_DREP_Architecture_V01` vs `SPF V3` / `SPF V00` /
+> `SW_DREP_Architecture_V01`). The documents lack release status, so neither
+> reading can be selected from the corpus; **SYS/ELE confirmation of the EPS MCU
+> part number is required from a released EPS schematic or BOM.** Until then
+> question 1 stays OPEN and the EPS↔OBC frame stays blocked.
 >
-> **3. Document baseline — still not approved.** SPF V3, the DREPs and SPF
-> V00 are subteam versions without release status; SPF V00 is a roll-up, not
-> an approved baseline. Treat them as best available evidence and confirm
-> with SYS/ELE.
+> **2. Gas gauge — OPEN. The corpus records two different ICs, and SPF V3
+> contradicts itself.**
 >
-> **What changes in #94:** question 2 (gas gauge) can be closed as BQ76905.
-> Question 1 (EPS MCU) remains open. Question 3 (baseline) remains open.
-> No firmware change is made until the MCU identity is confirmed; `bms_poll()`
-> stays a seam.
+> Reading A — BQ76905:
+> - `Schede.xlsx` (2026-12-12), `CELLHOLDER-REQ-004` (spreadsheet row 270,
+>   extract line 290): "The Cell Holder shall measure both series-group voltages
+>   and pack current, support cell balancing and connect its BQ76905 monitor to
+>   the EPS over I²C."
+> - `Schede.xlsx`, `CELLHOLDER-REQ-012` (spreadsheet row 278, extract line 298):
+>   "The board shall connect the BQ76905 I²C interface to MONITOR_SCL /
+>   MONITOR_SDA on J9.13 / J9.14 through 1 kΩ series resistors."
+> - `Schede.xlsx`, `EPS-REQ-009` (spreadsheet row 318, extract line 338): "The
+>   board shall measure each series-group voltage and the pack current and
+>   balance the 2S pack through the Cell Holder monitor on MONITOR_SCL /
+>   MONITOR_SDA."
+> - `SPF V3`, Table 3.9 – EPS Overview, extract line 1848: `BQ76905 monitor`.
+> - `SPF V3`, Table 3.13 – Batteries characteristics, extract line 2010:
+>   `BQ76905: cell voltage, pack current, temperature, SoC, SoH`; paragraph
+>   following the table, extract line 2014: "...collected by the BQ76905 battery
+>   monitor."
+>
+> Reading B — BQ27441:
+> - `SPF V3`, Table 2.3 – Operational Database (TELEMETRY PARAMETERS,
+>   `T_BATTERY_SOC`), extract line 1225: "Battery State of Charge (BQ27441 Gas
+>   Gauge via EPS)". **This is the same SPF V3 document that lists BQ76905 in
+>   Table 3.9 and Table 3.13.**
+> - `SPF V00`, Table 3.3 – Operational Database (`T_BATTERY_SOC`), extract
+>   line 1016: "Battery State of Charge (BQ27441 Gas Gauge via EPS)".
+> - `SW_DREP_Architecture_V01`, §3.6 Battery management integration, extract
+>   line 233: "Four SoC thresholds, provided by the BQ27441 Gas Gauge via the EPS
+>   STM32L1 over the subsystem SPI bus, govern operational restrictions."
+> - `SW_DREP_Architecture_V01`, §11.5 bms.h — battery management interface,
+>   extract line 1062: "...the real driver will use hspi1 (or a dedicated EPS SPI
+>   bus) to query the BQ27441 Gas Gauge on the EPS STM32L1."
+>
+> Two different ICs (BQ76905 vs BQ27441), two different drivers, the same battery
+> telemetry. Neither reading can be selected from the corpus; **ELE confirmation
+> is required**, and the documents lack release status. Question 2 stays OPEN and
+> no driver or telemetry direction is decided in JOS.
+>
+> **3. Document baseline — OPEN.** `SPF V3`, `SPF V00` and the DREPs are subteam
+> versions without release status or an approved baseline; `SPF V00` is a
+> roll-up, not an approved baseline. Treat all of them as evidence with
+> contradictions (decisions 1, 5 and 6 in `TASKS.md`) and confirm with SYS/ELE
+> before treating them as a contract.
+>
+> **What this does to #94:** question 1 (EPS MCU) remains OPEN; question 2 (gas
+> gauge) remains OPEN; question 3 (document baseline) remains OPEN. No firmware
+> change is made; `bms_poll()` stays a seam.
 
 ## What changed / what still blocks
 
 | Item | Before | After 2026-12-14 review | Status |
 |---|---|---|---|
-| Gas gauge | BQ76905 vs BQ27441 | BQ76905 on the Cell Holder, I2C to EPS; BQ27441 only in older text | **Resolved in documents**; formal ELE confirmation optional |
-| EPS MCU | L496 (SPF V3/ELE DREP) vs L1 (older docs) | SPF V00 (29/11) still says L1; SPF V3/ELE DREP say L496; Schede silent; no EPS schematic/BOM | **Open — SYS/ELE decision** |
-| Document baseline | Recovered docs lack release status | SPF V00 is also a roll-up without release status | **Open** |
+| Gas gauge | BQ76905 vs BQ27441 | SPF V3 still contradicts itself: BQ76905 in Table 3.9 (extract line 1848) and Table 3.13 (extract lines 2010, 2014) vs BQ27441 in Table 2.3 (`T_BATTERY_SOC`, extract line 1225). `Schede.xlsx` adds BQ76905 evidence (`CELLHOLDER-REQ-004/012`, extract lines 290, 298; `EPS-REQ-009`, extract line 338); `SPF V00` (Table 3.3, extract line 1016) and `SW_DREP_Architecture_V01` (§3.6 line 233, §11.5 line 1062) still say BQ27441 | **OPEN — both readings recorded; ELE confirmation required** |
+| EPS MCU | L496 (SPF V3 Table 3.9/ELE DREP) vs L1 (SPF V3 Table 1.10/Table 2.2/§3.6.4, SPF V00, SW DREP) | SPF V3 contradicts itself: Table 3.9 (extract line 1848), paragraph after Table 3.13 (extract line 2014) and ELE DREP (`ELE_DREP_Architecture_V01`, extract lines 180, 232, 268, 310) say STM32L496VGT3/STM32L4 vs Table 1.10 (extract line 745), Table 2.2 (extract line 1061) and §3.6.4 (extract line 2295) saying STM32L1. `SPF V00` (Table 2.8 line 536, Table 3.2 line 836) and `SW_DREP_Architecture_V01` (lines 106, 168, 233, 1062) say STM32L1; `Schede.xlsx` silent; no EPS schematic/BOM | **OPEN — SYS/ELE decision; internal SPF V3 contradiction** |
+| Document baseline | Recovered docs lack release status | SPF V00 is also a roll-up without release status | **OPEN** |
 | EPS↔OBC frame | Registers/opcodes/endianness undefined | Unchanged | **Blocked on the MCU identity and a released EPS ICD** |
 
 ## Files checked
 
-- `Schede.xlsx` (2026-12-12): `CELLHOLDER-REQ-004/012`, `EPS-REQ-009`,
-  `EPS-REQ-069/070`.
-- `SPF V00` (2026-11-29): "EPS MCU (STM32L1 BMS)".
-- SPF V3 Tab. 3.9: `EPS/PDU | STM32L496VGT3`.
-- `ELE_DREP_Architecture_V01`: STM32L496VGT3.
-- `SW_DREP_Architecture_V01`: STM32L1 and BQ27441 (older text).
+- `Schede.xlsx` (2026-12-12): `CELLHOLDER-REQ-004` (spreadsheet row 270,
+  extract line 290), `CELLHOLDER-REQ-012` (spreadsheet row 278, extract
+  line 298), `EPS-REQ-009` (spreadsheet row 318, extract line 338);
+  `EPS-REQ-069/070`; no EPS MCU part number in the requirement rows.
+- `SPF V3` (`RED_SPF_V3.docx.txt`): Table 1.10 – Subsystems State Table
+  (extract line 745); Table 2.2 – Operability Table, ST[12] (extract line 1061);
+  Table 2.3 – Operational Database, TELEMETRY PARAMETERS `T_BATTERY_SOC`
+  (extract line 1225); Table 3.9 – EPS Overview (extract line 1848);
+  Table 3.13 – Batteries characteristics (extract lines 2010, 2014); diagram
+  notes (extract lines 1513, 2209); §3.6.4 OBSW Design Description,
+  "Interrupt-driven communication" (extract line 2295).
+- `SPF V00` (`SPF_V00.txt`): Table 2.8 – Subsystem states per operational mode
+  (extract line 536); Table 3.2 – Operability of the service types (extract
+  line 836); Table 3.3 – Operational Database `T_BATTERY_SOC` (extract line 1016).
+- `ELE_DREP_Architecture_V01.docx.txt`: "EPS board specifications" (extract
+  line 180), "I2C for on-board peripherals" (extract line 232),
+  "Microcontroller architecture" (extract line 268), "System summary" table
+  (extract line 310).
+- `SW_DREP_Architecture_V01.docx.txt`: §2.1 Multi-processor architecture
+  (extract line 106), §3.2 Interrupt-driven communication (extract line 168),
+  §3.6 Battery management integration (extract line 233), §11.5 bms.h — battery
+  management interface (extract line 1062).
 
-No GitHub issue was modified; this file is the reviewable draft.
+No EPS BOM, gerber or schematic was found in the recovered SharePoint corpus
+(the EPS was not in the April order). No GitHub issue was modified; this file is
+the reviewable draft and is **NOT POSTED**.
