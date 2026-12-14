@@ -55,9 +55,16 @@ reviewed and published by a human.
 > - `SW_DREP_Architecture_V01`, §11.5 bms.h — battery management interface,
 >   extract line 1062: "...query the BQ27441 Gas Gauge on the EPS STM32L1."
 >
-> `Schede.xlsx` does not name an EPS MCU. No EPS BOM, gerber or schematic exists
-> in the recovered SharePoint corpus (the EPS was not in the April order). This
-> is both an internal contradiction in SPF V3 and a cross-document contradiction
+> `Schede.xlsx` does not name an EPS MCU. No EPS BOM, gerber or schematic was
+> found in the recovered SharePoint corpus (the EPS was not in the April order).
+> However, the 2026-12-03 status update reports EPS (two boards, EM)
+> "AWAITING DELIVERY" with "Prototype boards ordered from JLCPCB"
+> (`StatusUpdate.txt` extract lines 238–243) and also lists EPS, OBC, TELECOM,
+> CLEAR and CLOUD prototypes ordered from JLCPCB (extract line 542; slide dated
+> 03.12.2026, extract line 535). A December EPS design/procurement thus exists
+> outside the recovered corpus, but its schematic/BOM is not available here and
+> does not resolve the MCU/gas-gauge identity. This is both an internal
+> contradiction in SPF V3 and a cross-document contradiction
 > (`SPF V3` / `ELE_DREP_Architecture_V01` vs `SPF V3` / `SPF V00` /
 > `SW_DREP_Architecture_V01`). The documents lack release status, so neither
 > reading can be selected from the corpus; **SYS/ELE confirmation of the EPS MCU
@@ -105,8 +112,12 @@ reviewed and published by a human.
 > no driver or telemetry direction is decided in JOS.
 >
 > **3. Document baseline — OPEN.** `SPF V3`, `SPF V00` and the DREPs are subteam
-> versions without release status or an approved baseline; `SPF V00` is a
-> roll-up, not an approved baseline. Treat all of them as evidence with
+> versions without release status or an approved baseline. `SPF V00` is a V00
+> subteam document with unfilled template metadata (date, authors/approvers and
+> change-record placeholders, extract lines 15, 31–41, 49–51), no release
+> status, and its relationship to `Schede.xlsx` is not documented; it differs in
+> content (STM32L1/BQ27441 vs Schede BQ76905) and is evidence with
+> contradictions, not an approved baseline. Treat all of them as evidence with
 > contradictions (decisions 1, 5 and 6 in `TASKS.md`) and confirm with SYS/ELE
 > before treating them as a contract.
 >
@@ -119,8 +130,8 @@ reviewed and published by a human.
 | Item | Before | After 2026-12-14 review | Status |
 |---|---|---|---|
 | Gas gauge | BQ76905 vs BQ27441 | SPF V3 still contradicts itself: BQ76905 in Table 3.9 (extract line 1848) and Table 3.13 (extract lines 2010, 2014) vs BQ27441 in Table 2.3 (`T_BATTERY_SOC`, extract line 1225). `Schede.xlsx` adds BQ76905 evidence (`CELLHOLDER-REQ-004/012`, extract lines 290, 298; `EPS-REQ-009`, extract line 338); `SPF V00` (Table 3.3, extract line 1016) and `SW_DREP_Architecture_V01` (§3.6 line 233, §11.5 line 1062) still say BQ27441 | **OPEN — both readings recorded; ELE confirmation required** |
-| EPS MCU | L496 (SPF V3 Table 3.9/ELE DREP) vs L1 (SPF V3 Table 1.10/Table 2.2/§3.6.4, SPF V00, SW DREP) | SPF V3 contradicts itself: Table 3.9 (extract line 1848), paragraph after Table 3.13 (extract line 2014) and ELE DREP (`ELE_DREP_Architecture_V01`, extract lines 180, 232, 268, 310) say STM32L496VGT3/STM32L4 vs Table 1.10 (extract line 745), Table 2.2 (extract line 1061) and §3.6.4 (extract line 2295) saying STM32L1. `SPF V00` (Table 2.8 line 536, Table 3.2 line 836) and `SW_DREP_Architecture_V01` (lines 106, 168, 233, 1062) say STM32L1; `Schede.xlsx` silent; no EPS schematic/BOM | **OPEN — SYS/ELE decision; internal SPF V3 contradiction** |
-| Document baseline | Recovered docs lack release status | SPF V00 is also a roll-up without release status | **OPEN** |
+| EPS MCU | L496 (SPF V3 Table 3.9/ELE DREP) vs L1 (SPF V3 Table 1.10/Table 2.2/§3.6.4, SPF V00, SW DREP) | SPF V3 contradicts itself: Table 3.9 (extract line 1848), paragraph after Table 3.13 (extract line 2014) and ELE DREP (`ELE_DREP_Architecture_V01`, extract lines 180, 232, 268, 310) say STM32L496VGT3/STM32L4 vs Table 1.10 (extract line 745), Table 2.2 (extract line 1061) and §3.6.4 (extract line 2295) saying STM32L1. `SPF V00` (Table 2.8 line 536, Table 3.2 line 836) and `SW_DREP_Architecture_V01` (lines 106, 168, 233, 1062) say STM32L1; `Schede.xlsx` silent; no EPS schematic/BOM found in the recovered corpus, but the 2026-12-03 status update reports EPS (two boards, EM) "AWAITING DELIVERY" / "Prototype boards ordered from JLCPCB" (`StatusUpdate.txt` lines 238–243, 542; slide date line 535) — December design/procurement outside the corpus, schematic/BOM unavailable, MCU unresolved | **OPEN — SYS/ELE decision; internal SPF V3 contradiction** |
+| Document baseline | Recovered docs lack release status | SPF V00 is a V00 subteam document with unfilled template metadata (date/authors/approvers/change-record placeholders, extract lines 15, 31–41, 49–51), no release status, and its relationship to `Schede.xlsx` is not documented; differs in content (STM32L1/BQ27441 vs Schede BQ76905) — evidence with contradictions, not an approved baseline | **OPEN** |
 | EPS↔OBC frame | Registers/opcodes/endianness undefined | Unchanged | **Blocked on the MCU identity and a released EPS ICD** |
 
 ## Files checked
@@ -136,9 +147,11 @@ reviewed and published by a human.
   Table 3.13 – Batteries characteristics (extract lines 2010, 2014); diagram
   notes (extract lines 1513, 2209); §3.6.4 OBSW Design Description,
   "Interrupt-driven communication" (extract line 2295).
-- `SPF V00` (`SPF_V00.txt`): Table 2.8 – Subsystem states per operational mode
-  (extract line 536); Table 3.2 – Operability of the service types (extract
-  line 836); Table 3.3 – Operational Database `T_BATTERY_SOC` (extract line 1016).
+- `SPF V00` (`SPF_V00.txt`): template metadata placeholders (date, authors /
+  reviewer / approver, change record V00 "First release", extract lines 15,
+  31–41, 49–51); Table 2.8 – Subsystem states per operational mode (extract
+  line 536); Table 3.2 – Operability of the service types (extract line 836);
+  Table 3.3 – Operational Database `T_BATTERY_SOC` (extract line 1016).
 - `ELE_DREP_Architecture_V01.docx.txt`: "EPS board specifications" (extract
   line 180), "I2C for on-board peripherals" (extract line 232),
   "Microcontroller architecture" (extract line 268), "System summary" table
@@ -147,7 +160,16 @@ reviewed and published by a human.
   (extract line 106), §3.2 Interrupt-driven communication (extract line 168),
   §3.6 Battery management integration (extract line 233), §11.5 bms.h — battery
   management interface (extract line 1062).
+- `StatusUpdate.txt` (status update dated 2026-12-03, slide header extract line
+  535): "Status of the flight items" table — EPS (two boards), ELE, Custom, EM,
+  "AWAITING DELIVERY", "Prototype boards ordered from JLCPCB" (extract lines
+  238–243); electronics slide — "Prototype boards ordered from JLCPCB: EPS,
+  OBC, TELECOM, CLEAR, CLOUD" (extract line 542).
 
 No EPS BOM, gerber or schematic was found in the recovered SharePoint corpus
-(the EPS was not in the April order). No GitHub issue was modified; this file is
-the reviewable draft and is **NOT POSTED**.
+(the EPS was not in the April order). The 2026-12-03 status update reports an
+EPS (two boards, EM) prototype awaiting delivery with prototype boards ordered
+from JLCPCB (`StatusUpdate.txt` lines 238–243, 542), so a December EPS
+design/procurement exists outside the recovered corpus; its schematic/BOM is
+not available here and does not resolve the MCU/gas-gauge identity. No GitHub
+issue was modified; this file is the reviewable draft and is **NOT POSTED**.
