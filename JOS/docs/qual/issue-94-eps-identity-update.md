@@ -7,7 +7,7 @@ reviewed and published by a human.
 
 ## Proposed issue comment
 
-> **Update from the 2026-12-14 document review — questions 1 and 2 remain OPEN.**
+> **Update from the 2026-12-14 document review — questions 1, 2 and 3 remain OPEN.**
 >
 > **1. EPS MCU — OPEN. The corpus contradicts itself, including inside SPF V3.**
 >
@@ -55,8 +55,13 @@ reviewed and published by a human.
 > - `SW_DREP_Architecture_V01`, §11.5 bms.h — battery management interface,
 >   extract line 1062: "...query the BQ27441 Gas Gauge on the EPS STM32L1."
 >
-> `Schede.xlsx` does not name an EPS MCU. No EPS BOM, gerber or schematic was
-> found in the recovered SharePoint corpus (the EPS was not in the April order).
+> `Schede.xlsx` does not name an EPS MCU. No EPS BOM, gerber or schematic is
+> present in the recovered SharePoint corpus; the recovered
+> `ELE_april2026_orders` SharePoint folder contains BOM and/or PCB/gerber files
+> for AOCS_V2, GPIO_expander, OBC_V2.0, PH_V2.1, TELECOM, antenna_pcb,
+> antenna_daughter (PCB/gerber only), batterytest3, pitch_adapter and
+> spv1040completo, and no EPS set (recovered
+> SharePoint inventory, folder `/sites/J2050space/Shared Documents/SUBTEAMS/ELE/ELE_april2026_orders`).
 > However, the 2026-12-03 status update reports EPS (two boards, EM)
 > "AWAITING DELIVERY" with "Prototype boards ordered from JLCPCB"
 > (`StatusUpdate.txt` extract lines 238–243) and also lists EPS, OBC, TELECOM,
@@ -91,6 +96,18 @@ reviewed and published by a human.
 >   `BQ76905: cell voltage, pack current, temperature, SoC, SoH`; paragraph
 >   following the table, extract line 2014: "...collected by the BQ76905 battery
 >   monitor."
+> - **Secondary contradiction — placement:** `SPF V3` Table 3.9 – EPS Overview
+>   (extract line 1848) and Table 3.13 – Batteries characteristics (extract
+>   lines 2010, 2014) and `ELE_DREP_Architecture_V01`, "EPS board
+>   specifications" (extract line 180) and "I2C for on-board peripherals"
+>   (extract line 232) place the BQ76905 on the EPS/PDU board (I2C connects the
+>   STM32L496 to the BQ76905 on the EPS board). By contrast, `Schede.xlsx`
+>   `CELLHOLDER-REQ-004` (spreadsheet row 270, extract line 290) and
+>   `CELLHOLDER-REQ-012` (spreadsheet row 278, extract line 298) place the
+>   BQ76905 monitor on the Cell Holder with its I²C on `MONITOR_SCL` /
+>   `MONITOR_SDA` at J9.13 / J9.14 toward the EPS, and `EPS-REQ-009`
+>   (spreadsheet row 318, extract line 338) measures through the Cell Holder
+>   monitor. **Neither the IC nor its placement is resolved.**
 >
 > Reading B — BQ27441:
 > - `SPF V3`, Table 2.3 – Operational Database (TELEMETRY PARAMETERS,
@@ -129,7 +146,7 @@ reviewed and published by a human.
 
 | Item | Before | After 2026-12-14 review | Status |
 |---|---|---|---|
-| Gas gauge | BQ76905 vs BQ27441 | SPF V3 still contradicts itself: BQ76905 in Table 3.9 (extract line 1848) and Table 3.13 (extract lines 2010, 2014) vs BQ27441 in Table 2.3 (`T_BATTERY_SOC`, extract line 1225). `Schede.xlsx` adds BQ76905 evidence (`CELLHOLDER-REQ-004/012`, extract lines 290, 298; `EPS-REQ-009`, extract line 338); `SPF V00` (Table 3.3, extract line 1016) and `SW_DREP_Architecture_V01` (§3.6 line 233, §11.5 line 1062) still say BQ27441 | **OPEN — both readings recorded; ELE confirmation required** |
+| Gas gauge | BQ76905 vs BQ27441 | SPF V3 still contradicts itself: BQ76905 in Table 3.9 (extract line 1848) and Table 3.13 (extract lines 2010, 2014) vs BQ27441 in Table 2.3 (`T_BATTERY_SOC`, extract line 1225). `Schede.xlsx` adds BQ76905 evidence (`CELLHOLDER-REQ-004/012`, extract lines 290, 298; `EPS-REQ-009`, extract line 338); `SPF V00` (Table 3.3, extract line 1016) and `SW_DREP_Architecture_V01` (§3.6 line 233, §11.5 line 1062) still say BQ27441. **Secondary contradiction — placement:** SPF V3 Table 3.9 (extract line 1848), Table 3.13 (extract lines 2010, 2014) and `ELE_DREP_Architecture_V01` ("EPS board specifications" line 180, "I2C for on-board peripherals" line 232) place the BQ76905 on the EPS/PDU board (I2C connects STM32L496 to BQ76905 on EPS), whereas `Schede.xlsx` `CELLHOLDER-REQ-004/012` (extract lines 290, 298) place the BQ76905 monitor on the Cell Holder with its I²C on `MONITOR_SCL`/`MONITOR_SDA` at J9.13/J9.14 toward the EPS, and `EPS-REQ-009` (extract line 338) measures through the Cell Holder monitor; neither IC nor placement is resolved | **OPEN — both readings and both placements recorded; ELE confirmation required** |
 | EPS MCU | L496 (SPF V3 Table 3.9/ELE DREP) vs L1 (SPF V3 Table 1.10/Table 2.2/§3.6.4, SPF V00, SW DREP) | SPF V3 contradicts itself: Table 3.9 (extract line 1848), paragraph after Table 3.13 (extract line 2014) and ELE DREP (`ELE_DREP_Architecture_V01`, extract lines 180, 232, 268, 310) say STM32L496VGT3/STM32L4 vs Table 1.10 (extract line 745), Table 2.2 (extract line 1061) and §3.6.4 (extract line 2295) saying STM32L1. `SPF V00` (Table 2.8 line 536, Table 3.2 line 836) and `SW_DREP_Architecture_V01` (lines 106, 168, 233, 1062) say STM32L1; `Schede.xlsx` silent; no EPS schematic/BOM found in the recovered corpus, but the 2026-12-03 status update reports EPS (two boards, EM) "AWAITING DELIVERY" / "Prototype boards ordered from JLCPCB" (`StatusUpdate.txt` lines 238–243, 542; slide date line 535) — December design/procurement outside the corpus, schematic/BOM unavailable, MCU unresolved | **OPEN — SYS/ELE decision; internal SPF V3 contradiction** |
 | Document baseline | Recovered docs lack release status | SPF V00 is a V00 subteam document with unfilled template metadata (date/authors/approvers/change-record placeholders, extract lines 15, 31–41, 49–51), no release status, and its relationship to `Schede.xlsx` is not documented; differs in content (STM32L1/BQ27441 vs Schede BQ76905) — evidence with contradictions, not an approved baseline | **OPEN** |
 | EPS↔OBC frame | Registers/opcodes/endianness undefined | Unchanged | **Blocked on the MCU identity and a released EPS ICD** |
@@ -165,9 +182,20 @@ reviewed and published by a human.
   "AWAITING DELIVERY", "Prototype boards ordered from JLCPCB" (extract lines
   238–243); electronics slide — "Prototype boards ordered from JLCPCB: EPS,
   OBC, TELECOM, CLEAR, CLOUD" (extract line 542).
+- Recovered SharePoint inventory (folder
+  `/sites/J2050space/Shared Documents/SUBTEAMS/ELE/ELE_april2026_orders`): the
+  `ELE_april2026_orders` folder contains BOM and/or PCB/gerber files for
+  AOCS_V2, GPIO_expander, OBC_V2.0, PH_V2.1, TELECOM, antenna_pcb,
+  antenna_daughter (PCB/gerber only), batterytest3, pitch_adapter and
+  spv1040completo, and no EPS set.
 
-No EPS BOM, gerber or schematic was found in the recovered SharePoint corpus
-(the EPS was not in the April order). The 2026-12-03 status update reports an
+No EPS BOM, gerber or schematic is present in the recovered SharePoint corpus;
+the recovered `ELE_april2026_orders` SharePoint folder contains BOM and/or
+PCB/gerber files for AOCS_V2, GPIO_expander, OBC_V2.0, PH_V2.1, TELECOM,
+antenna_pcb, antenna_daughter (PCB/gerber only), batterytest3, pitch_adapter
+and spv1040completo, and no EPS set (recovered SharePoint inventory, folder
+`/sites/J2050space/Shared Documents/SUBTEAMS/ELE/ELE_april2026_orders`). The
+2026-12-03 status update reports an
 EPS (two boards, EM) prototype awaiting delivery with prototype boards ordered
 from JLCPCB (`StatusUpdate.txt` lines 238–243, 542), so a December EPS
 design/procurement exists outside the recovered corpus; its schematic/BOM is
