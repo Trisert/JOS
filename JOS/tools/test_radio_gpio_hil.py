@@ -49,10 +49,11 @@ class RadioGPIOEvidenceTest(unittest.TestCase):
             "deploy_fixture_procedure": "synthetic passive fixture procedure",
             "setup_description": "validator fixture only; no hardware",
         }
-        # Synthetic J3 pins 16/17 are placeholders, not a hardware mapping.
+        # Synthetic J3 pins 16/17/18 are placeholders, not a hardware mapping.
         synthetic_pins = {
             "RESET_RADIO": 16,
             "DEPLOY_CONFIRM": 17,
+            "LORA_DIO3": 18,
         }
         for signal in hil.SIGNALS:
             pin = synthetic_pins.get(signal, hil.J3_PINS.get(signal))
@@ -115,22 +116,51 @@ class RadioGPIOEvidenceTest(unittest.TestCase):
             root = Path(directory)
             document = self._complete_synthetic_record(root)
             self.assertEqual(hil.validate_document(document, root), [])
-            self.assertEqual(hil.completion_errors(document), [])
-            self.assertIn("Qualification: COMPLETE", hil.render_markdown(document))
+            self.assertTrue(
+                any(
+                    "evidence artifacts have not been verified" in error
+                    for error in hil.completion_errors(document)
+                )
+            )
+            self.assertIn("Qualification: NOT COMPLETE", hil.render_markdown(document))
+            self.assertEqual(hil.completion_errors(document, evidence_verified=True), [])
+            self.assertIn(
+                "Qualification: COMPLETE",
+                hil.render_markdown(document, evidence_verified=True),
+            )
 
-    def test_completion_requires_reset_radio_and_deploy_confirm_j3_pins(self) -> None:
+    def test_completion_requires_reset_radio_deploy_confirm_and_lora_dio3_j3_pins(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for signal in ("RESET_RADIO", "DEPLOY_CONFIRM"):
+            for signal in ("RESET_RADIO", "DEPLOY_CONFIRM", "LORA_DIO3"):
                 document = self._complete_synthetic_record(root)
-                self.assertEqual(hil.completion_errors(document), [])
+                self.assertEqual(
+                    hil.completion_errors(document, evidence_verified=True), []
+                )
                 document["pin_map"][signal]["j3_pin"] = None
                 document["pin_map"][signal]["j3_pin_note"] = "pending released ICD"
                 self.assertEqual(hil.validate_document(document, root), [])
-                errors = hil.completion_errors(document)
+                errors = hil.completion_errors(document, evidence_verified=True)
                 self.assertTrue(
                     any(f"pin_map.{signal}.j3_pin is required" in error for error in errors)
                 )
+
+    def test_null_lora_dio3_j3_pin_blocks_completion(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            document = self._complete_synthetic_record(root)
+            document["pin_map"]["LORA_DIO3"]["j3_pin"] = None
+            document["pin_map"]["LORA_DIO3"]["j3_pin_note"] = "pending released ICD"
+            self.assertEqual(hil.validate_document(document, root), [])
+            errors = hil.completion_errors(document, evidence_verified=True)
+            self.assertTrue(
+                any(
+                    "pin_map.LORA_DIO3.j3_pin is required" in error
+                    for error in errors
+                )
+            )
 
     def test_wrong_confirmed_j3_pin_fails_validation(self) -> None:
         for signal, expected in hil.J3_PINS.items():
@@ -293,6 +323,175 @@ class RadioGPIOEvidenceTest(unittest.TestCase):
                     ),
                     2,
                 )
+
+    def test_cli_without_evidence_root_never_reports_complete(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            document = self._complete_synthetic_record(root)
+            (root / "synthetic-fixture.log").unlink()
+            path = root / "evidence.json"
+            path.write_text(json.dumps(document), encoding="utf-8")
+
+            with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(hil.main(["check", str(path)]), 0)
+            self.assertIn("qualification NOT COMPLETE", stdout.getvalue())
+            self.assertNotIn("qualification COMPLETE", stdout.getvalue())
+
+            with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(hil.main(["render", str(path)]), 0)
+            self.assertIn("Qualification: NOT COMPLETE", stdout.getvalue())
+            self.assertNotIn("Qualification: COMPLETE", stdout.getvalue())
+
+            output_path = root / "report.md"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    hil.main(["render", str(path), "--output", str(output_path)]),
+                    0,
+                )
+            report = output_path.read_text(encoding="utf-8")
+            self.assertIn("Qualification: NOT COMPLETE", report)
+            self.assertNotIn("Qualification: COMPLETE", report)
+            self.assertIn("evidence artifacts have not been verified", report)
+
+    def test_cli_with_evidence_root_reports_complete_with_valid_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            document = self._complete_synthetic_record(root)
+            path = root / "evidence.json"
+            path.write_text(json.dumps(document), encoding="utf-8")
+
+            for command in ("check", "render"):
+                with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                    self.assertEqual(
+                        hil.main(
+                            [command, str(path), "--evidence-root", str(root)]
+                        ),
+                        0,
+                    )
+                output = stdout.getvalue()
+                self.assertIn("qualification COMPLETE", output)
+                self.assertNotIn("NOT COMPLETE", output)
+                self.assertNotIn("Qualification: NOT COMPLETE", output)
+
+            output_path = root / "report.md"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    hil.main(
+                        [
+                            "render",
+                            str(path),
+                            "--evidence-root",
+                            str(root),
+                            "--output",
+                            str(output_path),
+                        ]
+                    ),
+                    0,
+                )
+            report = output_path.read_text(encoding="utf-8")
+            self.assertIn("Qualification: COMPLETE", report)
+            self.assertNotIn("NOT COMPLETE", report)
+
+    def test_cli_with_evidence_root_rejects_missing_or_mismatched_artifact(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            document = self._complete_synthetic_record(root)
+            artifact = root / "synthetic-fixture.log"
+            original_digest = document["cases"][0]["evidence"][0]["sha256"]
+            path = root / "evidence.json"
+
+            document["cases"][0]["evidence"][0]["sha256"] = "0" * 64
+            path.write_text(json.dumps(document), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as stdout, (
+                contextlib.redirect_stderr(io.StringIO())
+            ) as stderr:
+                self.assertEqual(
+                    hil.main(["check", str(path), "--evidence-root", str(root)]),
+                    1,
+                )
+            self.assertIn("sha256 mismatch", stderr.getvalue())
+            self.assertNotIn("qualification COMPLETE", stdout.getvalue())
+
+            document["cases"][0]["evidence"][0]["sha256"] = original_digest
+            path.write_text(json.dumps(document), encoding="utf-8")
+            artifact.unlink()
+            with contextlib.redirect_stdout(io.StringIO()) as stdout, (
+                contextlib.redirect_stderr(io.StringIO())
+            ) as stderr:
+                self.assertEqual(
+                    hil.main(["render", str(path), "--evidence-root", str(root)]),
+                    1,
+                )
+            self.assertIn("does not exist", stderr.getvalue())
+            self.assertNotIn("Qualification: COMPLETE", stdout.getvalue())
+
+    def test_unknown_hardware_and_firmware_fields_are_rejected(self) -> None:
+        self.document["hardware"]["unexpected_field"] = "x"
+        self.document["firmware"]["unexpected_field"] = "x"
+        errors = hil.validate_document(self.document)
+        self.assertTrue(
+            any(
+                "hardware has unknown field 'unexpected_field'" in error
+                for error in errors
+            )
+        )
+        self.assertTrue(
+            any(
+                "firmware has unknown field 'unexpected_field'" in error
+                for error in errors
+            )
+        )
+
+    def test_wrong_field_types_are_rejected_without_raising(self) -> None:
+        self.document["operator"] = True
+        self.document["notes"] = ["not", "a", "string"]
+        self.document["hardware"]["obc_board_revision"] = 123
+        self.document["hardware"]["y_minus_board_revision"] = False
+        self.document["pin_map"]["CS_TTC"]["observed_net"] = {"net": 1}
+        self.document["cases"][0]["status"] = ["PASS"]
+        errors = hil.validate_document(self.document)
+        self.assertTrue(
+            any("document.operator must be a string or null" in error for error in errors)
+        )
+        self.assertTrue(
+            any("document.notes must be a string or null" in error for error in errors)
+        )
+        self.assertTrue(
+            any(
+                "hardware.obc_board_revision must be a string or null" in error
+                for error in errors
+            )
+        )
+        self.assertTrue(
+            any(
+                "hardware.y_minus_board_revision must be a string or null" in error
+                for error in errors
+            )
+        )
+        self.assertTrue(
+            any(
+                "pin_map.CS_TTC.observed_net must be a string or null" in error
+                for error in errors
+            )
+        )
+        self.assertTrue(
+            any("cases[0].status must be one of" in error for error in errors)
+        )
+
+    def test_cli_invalid_utf8_reports_invalid_without_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "evidence.json"
+            path.write_bytes(b"\xff\xfeinvalid utf-8\n")
+            for command in ("check", "render"):
+                with contextlib.redirect_stdout(io.StringIO()) as stdout, (
+                    contextlib.redirect_stderr(io.StringIO())
+                ) as stderr:
+                    self.assertEqual(hil.main([command, str(path)]), 1)
+                self.assertEqual(stdout.getvalue(), "")
+                self.assertIn("INVALID:", stderr.getvalue())
+                self.assertNotIn("Traceback", stderr.getvalue())
 
     def test_cli_require_complete_requires_evidence_root(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

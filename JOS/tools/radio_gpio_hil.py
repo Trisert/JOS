@@ -40,16 +40,20 @@ SIGNALS = (
     "DEPLOY_CONFIRM",
     "OBC_EXP_INT",
 )
-# COMMS J3 pins confirmed from released/visible evidence. RESET_RADIO and
-# DEPLOY_CONFIRM are required for completion but remain pending the released
-# COMMS schematic/ICD; the April 2026 schematic ties J3.4 to a fused
-# DEPLOY_SENSE/LoRa_NRST junction and leaves J3.5 unconnected.
+# COMMS J3 pins confirmed from released/visible evidence. RESET_RADIO,
+# DEPLOY_CONFIRM and LORA_DIO3 are required for completion but remain pending
+# the released COMMS schematic/ICD; the April 2026 schematic ties J3.4 to a
+# fused DEPLOY_SENSE/LoRa_NRST junction and leaves J3.5 unconnected.
 J3_PINS = {
     "CS_TTC": 14,
     "LORA_BUSY": 13,
     "LORA_DIO1": 15,
 }
-J3_PINS_REQUIRED_FOR_COMPLETION = frozenset(J3_PINS) | {"RESET_RADIO", "DEPLOY_CONFIRM"}
+J3_PINS_REQUIRED_FOR_COMPLETION = frozenset(J3_PINS) | {
+    "RESET_RADIO",
+    "DEPLOY_CONFIRM",
+    "LORA_DIO3",
+}
 J3_PIN_NOTES = {
     "RESET_RADIO": (
         "April 2026 TELECOM schematic ties J3 pin 4 to a fused "
@@ -81,6 +85,26 @@ PIN_MAP_FIELDS = frozenset(
         "j3_pin_note",
     }
 )
+FIRMWARE_FIELDS = ("commit", "dirty", "image_sha256")
+HARDWARE_FIELDS = (
+    "obc_board_revision",
+    "comms_board_revision",
+    "y_minus_board_revision",
+    "schematic_document",
+    "schematic_revision",
+    "comms_schematic_document",
+    "comms_schematic_revision",
+    "expander_schematic_document",
+    "expander_schematic_revision",
+    "expander_bit_map_document",
+    "obc_expander_address",
+    "obc_exp_int_pullup_document",
+    "obc_exp_int_exti_edge",
+    "j6_harness_document",
+    "j6_harness_revision",
+    "deploy_fixture_procedure",
+    "setup_description",
+)
 STATUSES = {"NOT_RUN", "PASS", "FAIL", "BLOCKED"}
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -98,26 +122,8 @@ def template() -> dict[str, Any]:
         "issue": 54,
         "operator": None,
         "started_at": None,
-        "firmware": {"commit": None, "dirty": None, "image_sha256": None},
-        "hardware": {
-            "obc_board_revision": None,
-            "comms_board_revision": None,
-            "y_minus_board_revision": None,
-            "schematic_document": None,
-            "schematic_revision": None,
-            "comms_schematic_document": None,
-            "comms_schematic_revision": None,
-            "expander_schematic_document": None,
-            "expander_schematic_revision": None,
-            "expander_bit_map_document": None,
-            "obc_expander_address": None,
-            "obc_exp_int_pullup_document": None,
-            "obc_exp_int_exti_edge": None,
-            "j6_harness_document": None,
-            "j6_harness_revision": None,
-            "deploy_fixture_procedure": None,
-            "setup_description": None,
-        },
+        "firmware": {key: None for key in FIRMWARE_FIELDS},
+        "hardware": {key: None for key in HARDWARE_FIELDS},
         "pin_map": {
             signal: {
                 "observed_net": None,
@@ -163,6 +169,12 @@ def _required_text(errors: list[str], obj: dict[str, Any], key: str, path: str) 
         errors.append(f"{path}.{key} must be a non-empty string")
 
 
+def _optional_text(errors: list[str], obj: dict[str, Any], key: str, path: str) -> None:
+    value = obj.get(key)
+    if value is not None and not isinstance(value, str):
+        errors.append(f"{path}.{key} must be a string or null")
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -195,6 +207,17 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
         errors.append("pin_map must be an object")
     pin_map = pin_map_value if pin_map_is_object else {}
 
+    for key in firmware:
+        if key not in FIRMWARE_FIELDS:
+            errors.append(f"firmware has unknown field {key!r}")
+    for key in hardware:
+        if key not in HARDWARE_FIELDS:
+            errors.append(f"hardware has unknown field {key!r}")
+    for key in ("operator", "notes"):
+        _optional_text(errors, document, key, "document")
+    for key in HARDWARE_FIELDS:
+        _optional_text(errors, hardware, key, "hardware")
+
     for key in ("commit", "image_sha256"):
         value = firmware.get(key)
         if value is not None:
@@ -225,6 +248,8 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
         for key in entry:
             if key not in PIN_MAP_FIELDS:
                 errors.append(f"pin_map.{signal} has unknown field {key!r}")
+        for key in ("observed_net", "schematic_reference", "port_pin"):
+            _optional_text(errors, entry, key, f"pin_map.{signal}")
         expected_carrier = _expected_carrier(signal)
         carrier = entry.get("carrier")
         if carrier is not None and carrier != expected_carrier:
@@ -290,8 +315,10 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
         if not isinstance(case, dict):
             errors.append(f"{path} must be an object")
             continue
+        for key in ("title", "observed", "blocker"):
+            _optional_text(errors, case, key, path)
         status = case.get("status")
-        if status not in STATUSES:
+        if not isinstance(status, str) or status not in STATUSES:
             errors.append(f"{path}.status must be one of {sorted(STATUSES)}")
         if status == "PASS" and not _is_nonempty(case.get("observed")):
             errors.append(f"{path}.observed is required for PASS")
@@ -303,7 +330,7 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
         if not isinstance(evidence, list):
             errors.append(f"{path}.evidence must be an array")
             continue
-        if status in {"PASS", "FAIL"} and not evidence:
+        if status in ("PASS", "FAIL") and not evidence:
             errors.append(f"{path}.evidence must contain an artifact for {status}")
         for evidence_index, artifact in enumerate(evidence):
             artifact_path = f"{path}.evidence[{evidence_index}]"
@@ -341,9 +368,21 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
     return errors
 
 
-def completion_errors(document: dict[str, Any]) -> list[str]:
-    """Return unmet qualification requirements, separate from JSON validity."""
+def completion_errors(
+    document: dict[str, Any], evidence_verified: bool = False
+) -> list[str]:
+    """Return unmet qualification requirements, separate from JSON validity.
+
+    ``evidence_verified`` must be True only after ``validate_document()`` has
+    checked every referenced artifact against an explicit evidence root. When
+    it is False (the default) completion is fail-closed: structural validity
+    alone can never report COMPLETE.
+    """
     errors: list[str] = []
+    if not evidence_verified:
+        errors.append(
+            "evidence artifacts have not been verified (--evidence-root required)"
+        )
     _required_text(errors, document, "operator", "document")
     if not _valid_timestamp(document.get("started_at")):
         errors.append("document.started_at is required for completion")
@@ -360,25 +399,7 @@ def completion_errors(document: dict[str, Any]) -> list[str]:
         errors.append("firmware.dirty must be false for a qualification run")
     if not isinstance(image_hash, str) or not HEX64.fullmatch(image_hash):
         errors.append("firmware.image_sha256 must identify the flashed image")
-    for key in (
-        "obc_board_revision",
-        "comms_board_revision",
-        "y_minus_board_revision",
-        "schematic_document",
-        "schematic_revision",
-        "comms_schematic_document",
-        "comms_schematic_revision",
-        "expander_schematic_document",
-        "expander_schematic_revision",
-        "expander_bit_map_document",
-        "obc_expander_address",
-        "obc_exp_int_pullup_document",
-        "obc_exp_int_exti_edge",
-        "j6_harness_document",
-        "j6_harness_revision",
-        "deploy_fixture_procedure",
-        "setup_description",
-    ):
+    for key in HARDWARE_FIELDS:
         _required_text(errors, hardware, key, "hardware")
 
     pin_map_value = document.get("pin_map")
@@ -437,14 +458,22 @@ def completion_errors(document: dict[str, Any]) -> list[str]:
 
 def status_counts(document: dict[str, Any]) -> Counter[str]:
     cases = document.get("cases", []) if isinstance(document, dict) else []
-    return Counter(
-        case.get("status", "MISSING") for case in cases if isinstance(case, dict)
-    )
+    if not isinstance(cases, list):
+        return Counter()
+    counts: Counter[str] = Counter()
+    for case in cases:
+        if isinstance(case, dict):
+            status = case.get("status", "MISSING")
+            counts[status if isinstance(status, str) else "INVALID"] += 1
+    return counts
 
 
-def render_markdown(document: dict[str, Any]) -> str:
+def render_markdown(
+    document: dict[str, Any], evidence_verified: bool = False
+) -> str:
     counts = status_counts(document)
-    complete = not completion_errors(document)
+    missing = completion_errors(document, evidence_verified=evidence_verified)
+    complete = not missing
     lines = [
         "# Radio GPIO HIL evidence — issue #54",
         "",
@@ -477,7 +506,7 @@ def render_markdown(document: dict[str, Any]) -> str:
         )
     if not complete:
         lines.extend(["", "## Outstanding completion requirements", ""])
-        lines.extend(f"- {error}" for error in completion_errors(document))
+        lines.extend(f"- {error}" for error in missing)
     lines.append("")
     return "\n".join(lines)
 
@@ -496,7 +525,7 @@ def _check(args: argparse.Namespace) -> int:
         return 1
     try:
         document = _load(args.evidence)
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         print(f"INVALID: {exc}", file=sys.stderr)
         return 1
     errors = validate_document(document, args.evidence_root)
@@ -505,7 +534,8 @@ def _check(args: argparse.Namespace) -> int:
         for error in errors:
             print(f"- {error}", file=sys.stderr)
         return 1
-    missing = completion_errors(document)
+    evidence_verified = args.evidence_root is not None
+    missing = completion_errors(document, evidence_verified=evidence_verified)
     counts = status_counts(document)
     print(
         "VALID evidence record; qualification "
@@ -518,7 +548,7 @@ def _check(args: argparse.Namespace) -> int:
             print(f"INCOMPLETE: {error}", file=sys.stderr)
         return 2
     if args.command == "render":
-        output = render_markdown(document)
+        output = render_markdown(document, evidence_verified=evidence_verified)
         if args.output:
             args.output.write_text(output, encoding="utf-8")
         else:

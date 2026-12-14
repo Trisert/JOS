@@ -50,6 +50,11 @@ is not defined by it.
 | 19 | TEMP_IN | temperature | **not DEPLOY_SENSE** |
 | 20 | GND | ground | — |
 
+The December requirement name `CS_BUS_LORA` (`OBC-REQ-025`,
+`YMINUS-REQ-018`/`021`/`022`, `BRIDGEMINUS-REQ-004`/`016`) and the April/J3
+name `CS_TTC` denote the same radio chip-select signal/net. The validator and
+evidence field key remains `CS_TTC`.
+
 The DREP and the April schematic agree on pin 4:
 `TTC_DREP_COMMSArchitecture_V01` Tab. 8 (corpus extract line 401) lists
 `DEPLOY_SENSELoRa_NRST` on pin 4, and J3 pin 4 goes to a junction tying
@@ -96,6 +101,10 @@ state). These are requirement-level facts, not a released schematic:
   `CS_BUS_LORA`, `CS_CAM`, `CS_FLASH_CAM`, `CS_CLOUD`, `RESET_RADIO`,
   `LORA_BUSY`, `LORA_DIO1`, `LORA_DIO3`, `EN_BURN` and `DEPLOY_CONFIRM` on
   the OBC expander on Y−, **not on MCU GPIO**.
+- `CS_BUS_LORA` (`OBC-REQ-025`, `YMINUS-REQ-018`/`021`/`022`,
+  `BRIDGEMINUS-REQ-004`/`016`) is the December requirement name for the same
+  radio chip-select signal/net as the April/J3 `CS_TTC`; the validator and
+  evidence field key remains `CS_TTC`.
 - `YMINUS-REQ-018` lists the expander outputs and marks `CS_CLOUD`,
   `NRST_EPS`, `NRST_AOCS` as open-drain. `YMINUS-REQ-019` lists
   `LORA_BUSY`, `LORA_DIO1`, `LORA_DIO3`, `DEPLOY_CONFIRM` as expander inputs.
@@ -216,8 +225,9 @@ Before powering the target, record in a copy of
   template). The confirmed pins `CS_TTC=14`, `LORA_BUSY=13`, `LORA_DIO1=15`
   must match exactly and no non-null `j3_pin` may repeat. A null `j3_pin`
   requires a non-empty `j3_pin_note` explaining why it is pending (e.g. ICD);
-  `RESET_RADIO` and `DEPLOY_CONFIRM` must carry concrete unique `j3_pin` values
-  for completion.
+  `RESET_RADIO`, `DEPLOY_CONFIRM` and `LORA_DIO3` must carry concrete unique
+  `j3_pin` values for completion (the checked-in template keeps them null with
+  the pending-ICD note).
 
 Each `PASS` or `FAIL` needs the observed result and at least one original
 artifact: raw logic-analyzer capture, console/debugger log, frame/payload log,
@@ -227,7 +237,10 @@ run root; `..` escapes are rejected), SHA-256, timezone-qualified capture time
 and description. Keep original captures; a screenshot without the underlying
 capture is secondary evidence, not a replacement. Do not record expected values
 as observations. Case ids must be strings and each of the eight case ids must
-appear exactly once; unknown pins, keys or entry fields are rejected.
+appear exactly once; unknown pins, keys or entry fields are rejected; unknown
+`firmware`/`hardware` fields and non-string values in string/null fields are
+rejected, and non-UTF-8 input is rejected as `INVALID:` with exit 1 instead of a
+traceback.
 
 Example commands, run from `JOS/`:
 
@@ -250,13 +263,18 @@ python3 tools/radio_gpio_hil.py render /path/to/run/evidence.json \
   --evidence-root /path/to/run --output /path/to/run/report.md
 ```
 
-`check` without `--require-complete` validates syntax only and prints
-`qualification NOT COMPLETE` where applicable. `--require-complete` requires
-`--evidence-root`; using it without an evidence root exits 1 so completion can
-never pass without artifact verification. With `--evidence-root`,
-`--require-complete` returns 2 for an otherwise valid but unfinished run and 1
-for invalid data/artifacts. The tool has no hardware interface and cannot set a
-case to `PASS`.
+`check` and `render` are fail-closed on qualification status. Without
+`--evidence-root`, they validate record structure only: artifact existence and
+SHA-256 digests are not verified, so they always report
+`qualification NOT COMPLETE` (and render `Qualification: NOT COMPLETE`), no
+matter how many cases are `PASS`. `COMPLETE` is emitted only when
+`--evidence-root` is supplied and validation against that root passes, i.e.
+every referenced artifact exists inside the root and matches its recorded
+SHA-256. `--require-complete` requires `--evidence-root`; using it without an
+evidence root exits 1 so completion can never pass without artifact
+verification. With `--evidence-root`, `--require-complete` returns 2 for an
+otherwise valid but unfinished run and 1 for invalid data/artifacts. The tool
+has no hardware interface and cannot set a case to `PASS`.
 
 ## 5. Test matrix
 
@@ -271,10 +289,10 @@ a new run with new identities; do not combine artifacts across revisions.
 2. Record the observed net, carrier (`expander`, or `MCU` only for
    `OBC_EXP_INT`), port/pin, J3 pin and `j3_pin_note` (mandatory when the J3 pin
    is null) for every signal in §2.1/§2.2. Confirm `CS_TTC=14`, `LORA_BUSY=13`
-   and `LORA_DIO1=15`; set `RESET_RADIO` and `DEPLOY_CONFIRM` to the J3 pins
-   fixed by the released COMMS schematic/ICD. The April schematic has J3 pin 4
-   fused `DEPLOY_SENSE`/`LoRa_NRST` and J3 pin 5 unconnected; no pin-5
-   assumption remains.
+   and `LORA_DIO1=15`; set `RESET_RADIO`, `DEPLOY_CONFIRM` and `LORA_DIO3` to
+   the J3 pins fixed by the released COMMS schematic/ICD. The April schematic
+   has J3 pin 4 fused `DEPLOY_SENSE`/`LoRa_NRST` and J3 pin 5 unconnected; no
+   pin-5 assumption remains.
 3. Confirm the Y− board revision, the `OBC_EXP_INT` pull-up and MCU EXTI edge,
    and the expander I2C address straps A0–A2.
 4. Resolve the deployment polarity with ELE and record the expected state for
@@ -395,7 +413,7 @@ no residual PB1-style sharing exists.
 - [ ] Released COMMS/J3 schematic or revision-controlled harness drawing recorded; the April schematic has an empty Rev and is not sufficient alone.
 - [ ] ICD covering J6/J11 and the OBC↔COMMS harness recorded.
 - [ ] Expander I2C address, `OBC_EXP_INT` pull-up and MCU EXTI edge recorded.
-- [ ] released COMMS schematic/ICD confirms J3 mapping; April schematic has pin 4 fused DEPLOY_SENSE/LoRa_NRST and pin 5 unconnected; no pin-5 assumption remains.
+- [ ] released COMMS schematic/ICD confirms J3 mapping and concrete unique J3 pins for `RESET_RADIO`, `DEPLOY_CONFIRM` and `LORA_DIO3`; confirmed `CS_TTC=14`, `LORA_BUSY=13`, `LORA_DIO1=15`; April schematic has pin 4 fused DEPLOY_SENSE/LoRa_NRST and pin 5 unconnected; no pin-5 assumption remains.
 - [ ] No PB1 reset/deploy mux and no MCU DIO1 pin assumed.
 - [ ] Deployment polarity resolved by ELE, with both fixture states named.
 - [ ] RG-01 through RG-08 each have an explicit operator result.
