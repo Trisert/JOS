@@ -33,27 +33,33 @@ deterministic/long Stop is not qualified or implementable on the current OBC
 design, and V0 is Sleep-only.** Stop is blocked by two independent facts: the
 external STWD100 has tWD minimum 1.12 s and resets the board unless WDI
 receives an edge faster than that, while in Stop the core and kick task do not
-run so no WDI edge is produced; and there is no periodic wake timer on this
-board, so nothing can schedule a wake before that limit or a periodic EPS
+run so no WDI edge is produced; and no periodic wake timer is configured in
+this build, so nothing can schedule a wake before that limit or a periodic EPS
 keep-alive. Radio DIO1 is an asynchronous event, not a periodic timer; waking
 on DIO1 cannot guarantee either the WDI edge or the 60 s EPS SPI keep-alive.
 **Standby is treated separately and is likewise not qualified/implementable**:
 STM32L4 Standby turns off the core/main regulator (low-power regulator only if
 SRAM2 retention is enabled), loses SRAM1 and register contents except for
-registers in the Backup domain and Standby circuitry (backup-domain registers
-survive per the HAL note, but this build does not clock the RTC), makes SRAM2
-retention optional via `PWR_CR3.RRS` (HAL `stm32l4xx_hal_pwr.c:540-547`,
-especially `:541-544`; `stm32l4xx_hal_pwr_ex.h:284-290`), and this build does
-not configure that retention (`Core/Inc/stm32l4xx_hal_conf.h:72`;
-`Core/Src/sram2_parity.c:130-132`). It also has no periodic wake timer on
-this board. Any one of the three limits below is sufficient to block a
+registers in the Backup domain and Standby circuitry. Backup-domain registers
+survive and are still usable without an RTC clock: this build keeps the SEU
+counter in `RTC->BKP0R` via `HAL_PWR_EnableBkUpAccess()`
+(`Core/Src/seu_mitigation.c:191-218`; `Core/Inc/seu_mitigation.h:151-156`;
+`docs/dev/seu_mitigation.md:120-126`), which survives reset but provides no
+periodic wake — backup-domain retention is separate from having an RTC wake
+timer. SRAM2 retention is optional via `PWR_CR3.RRS` (HAL
+`stm32l4xx_hal_pwr.c:540-547`, especially `:541-544`;
+`stm32l4xx_hal_pwr_ex.h:284-290`), and the firmware does not configure that
+retention (no `PWR_CR3.RRS` write in the tree). The RTC is not configured as a
+clock or wakeup source in this build (`HAL_RTC_MODULE_ENABLED` off,
+`Core/Inc/stm32l4xx_hal_conf.h:72`), and no periodic wake timer is configured
+in this build. Any one of the three limits below is sufficient to block a
 deterministic/long Stop or Standby.
 
 | Limit | Documented fact | Consequence for Stop/Standby |
 |---|---|---|
 | External watchdog STWD100 | `OBC-REQ-052` (`Schede.xlsx`, 2026-12-12): timeout window **1.12 s minimum / 2.24 s maximum** (1.6 s typical). Minimum tWD 1.12 s is the earliest possible STWD100 reset, so firmware must toggle WDI faster than 1.12 s; maximum tWD 2.24 s is the guaranteed reset if no edge arrives. The kick is produced by the 500 ms monitor task (`App/obsw/watchdog.c:443-470,548-549`; `App/obsw/watchdog.h:34`). | In Stop the core and the kick task do not run, so no WDI edge is produced. A Stop window beyond the 1.12 s minimum risks an STWD100 reset; a window beyond the 2.24 s maximum guarantees one. Stop would need a hardware/keeper path for WDI, which does not exist. |
 | EPS SPI keep-alive | `EPS-REQ-069` / `EPS-REQ-070` (`Schede.xlsx`): the EPS resets the OBC when no SPI transaction has been received for **60 s**, and repeats the reset every 60 s without limit. | A Stop longer than 60 s guarantees an EPS-driven OBC reset. A bounded window would still need a periodic wake/transaction schedule; radio DIO1 is not periodic and cannot guarantee the 60 s keep-alive. No EPS SPI transaction exists today (`bms_poll()` is an unimplemented seam returning `-1`), so the keep-alive is also unsatisfied in shallow Sleep. |
-| No LSE / RTC / LPTIM wake timer | `OBC-REQ-017`: on-board time from the **internal oscillator, no external crystal**; the OBC BOM has no 32.768 kHz crystal, the RTC is not clocked in this build (`HAL_RTC_MODULE_ENABLED` off, `Core/Inc/stm32l4xx_hal_conf.h:72`, no backup-domain access — `Core/Src/sram2_parity.c:130-132`), and `JOS.ioc` has no LPTIM instance (`JOS.ioc:259-261`; LPTIM module off, `Core/Inc/stm32l4xx_hal_conf.h:60`). The only wake source today is EXTI (legacy DIO1; December design `OBC_EXP_INT`). | Stop stops the core clocks; without an RTC/LPTIM wake timer there is no periodic wake for the beacon, the watchdog kick, the EPS SPI keep-alive or the timebase. A radio/expander interrupt alone cannot provide a deterministic schedule. |
+| No LSE / RTC / LPTIM wake timer | `OBC-REQ-017`: on-board time from the **internal oscillator, no external crystal**; the OBC BOM has no 32.768 kHz crystal, and the RTC is not configured as a clock or wakeup source in this build (`HAL_RTC_MODULE_ENABLED` off, `Core/Inc/stm32l4xx_hal_conf.h:72`; no RTC/LPTIM wakeup interrupt configured). Backup registers **are** used: the SEU counter is stored in `RTC->BKP0R` via `HAL_PWR_EnableBkUpAccess()` (`Core/Src/seu_mitigation.c:191-218`; `Core/Inc/seu_mitigation.h:151-156`; `docs/dev/seu_mitigation.md:120-126`), which survives reset but provides no periodic wake. `JOS.ioc` has no LPTIM instance (`JOS.ioc:259-261`; LPTIM module off, `Core/Inc/stm32l4xx_hal_conf.h:60`). In the current firmware/build the configured wake source is EXTI0 on radio DIO1 (`Core/Src/stm32l4xx_it.c:291-294`); the December-design `OBC_EXP_INT` is not configured in the current firmware/build. | Stop stops the core clocks; without an RTC/LPTIM wake timer there is no periodic wake for the beacon, the watchdog kick, the EPS SPI keep-alive or the timebase. A radio/expander interrupt alone cannot provide a deterministic schedule. |
 
 **V0 position: Sleep-only.** The shallow main-regulator Sleep/WFI already
 implemented in SFW-01.8 is the only power mode compatible with the current
@@ -123,15 +129,21 @@ LPTIM is listed among the timers at `:291`); the vendored HAL driver is the
 set of modes this build can actually enter. The two agree on
 Sleep/Stop/Standby/Shutdown.
 
-Wake-up sources configured today: **EXTI0 only**, wired to the radio DIO1
-(`Core/Src/stm32l4xx_it.c:291-294`). There is no RTC and no LPTIM peripheral
-in the CubeMX configuration: the init call list `Core/Src/main.c:142-151`
-contains no `MX_RTC_Init`/`MX_LPTIM_Init` (prototypes `:80-90`), `JOS.ioc:259-261` lists LPTIM only as RCC
-frequency parameters, and the RTC is documented as **not clocked in this
-build** (`HAL_RTC_MODULE_ENABLED` off, `Core/Inc/stm32l4xx_hal_conf.h:72`, no
-backup-domain access — `Core/Src/sram2_parity.c:130-132`; LPTIM module off,
-`Core/Inc/stm32l4xx_hal_conf.h:60`). No periodic wake timer therefore exists
-on the board as configured.
+In the current firmware/build the configured wake source is **EXTI0** on radio
+DIO1 (`Core/Src/stm32l4xx_it.c:291-294`); the December-design `OBC_EXP_INT` is
+not configured in the current firmware/build, and no RTC/LPTIM wake timer is
+configured in this build. There is no RTC or LPTIM wakeup interrupt or
+peripheral instance in the CubeMX configuration: the init call list
+`Core/Src/main.c:142-151` contains no `MX_RTC_Init`/`MX_LPTIM_Init`
+(prototypes `:80-90`), and `JOS.ioc:259-261` lists LPTIM only as RCC
+frequency parameters. The RTC is **not configured as a clock or wakeup source
+in this build** (`HAL_RTC_MODULE_ENABLED` off,
+`Core/Inc/stm32l4xx_hal_conf.h:72`; LPTIM module off,
+`Core/Inc/stm32l4xx_hal_conf.h:60`). Backup registers **are** used: the SEU
+counter is stored in `RTC->BKP0R` via `HAL_PWR_EnableBkUpAccess()`
+(`Core/Src/seu_mitigation.c:191-218`; `Core/Inc/seu_mitigation.h:151-156`;
+`docs/dev/seu_mitigation.md:120-126`), which survives reset but provides no
+periodic wake. No periodic wake timer is configured in this build.
 
 ## 2. (b) What the documentation set requires of the OBSW
 
@@ -207,7 +219,7 @@ finding, a citation read from a single copy of the corpus.)
 | CPU remains at VOS1 + MSI→PLL 80 MHz, Flash latency 4; no Low-power Run transition is attempted | `Core/Src/main.c:316` (`SystemClock_Config`), `:321-323` (voltage scaling), `:331-341` (MSI range 6 / PLL ×40 ÷2 at `:334,338-339`), `:356` (`FLASH_LATENCY_4`) |
 | The SPI1 DMA chunk wait also uses `__WFI()`, independently of the new idle Sleep path; it remains bounded by the baud-derived timeout and wakes on DMA IRQ or TIM6 tick | `App/comms/radiolib_hal.cpp:239`; rationale `:7-14` and `:194-196`; timeout `:206`, guard `:230-240`; DMA IRQs `Core/Src/stm32l4xx_it.c:247-255` |
 | HAL timebase = TIM6 (1 ms); SysTick = FreeRTOS only | `Core/Src/stm32l4xx_hal_timebase_tim.c:5,79,102`; `Core/Src/stm32l4xx_it.c:198-225` and `:257-273`; `AGENTS.md` §4 |
-| Two watchdogs run from sources that do not stop when the core sleeps: IWDG from LSI (~30.8 s guaranteed margin) and the external **STWD100** (`WD_IN` = PC15, requires an *edge* faster than tWD min 1.12 s; max 2.24 s guarantees reset if no edge) | `Core/Src/hw_watchdog.c:36-54` (timeout budget), `:125-143` (kick + STWD100); `Core/Inc/main.h:97-105` (JP1 strap `:100-101`, `EXT_WD_Pin` `:104-105`); refresh cadence 500 ms and single owner: `App/obsw/watchdog.c:443-470,548-549` (`App/obsw/watchdog.h:34`); already noted in `docs/api/obsw.md:42-57` and `docs/arch/README.md:74` |
+| Two watchdogs run from sources that do not stop when the core sleeps: IWDG from LSI (~30.8 s guaranteed margin) and the external **STWD100** (`WD_IN` = PC15, requires an *edge* faster than tWD min 1.12 s; max 2.24 s guarantees reset if no edge) | `Core/Src/hw_watchdog.c:36-54` (timeout budget), `:125-143` (kick + STWD100); `Core/Inc/main.h:97-105` (JP1 strap `:100-101`, `EXT_WD_Pin` `:104-105`); refresh cadence 500 ms and single owner: `App/obsw/watchdog.c:443-470,548-549` (`App/obsw/watchdog.h:34`); already noted in `docs/api/obsw.md:48-57` |
 | The shipped SPI path *assumes* the DMA keeps progressing while the core is in the WFI sleep | comment `App/comms/radiolib_hal.cpp:222-229`, loop `:230-240`; this assumption is what a deeper mode must re-validate per mode |
 
 The MCU capability is now used in two distinct paths: the pre-existing bounded
@@ -263,7 +275,10 @@ The design consequences remain:
 
 ### Stop path (only if the team wants real savings)
 
-- **Wake source** — none exists today beyond EXTI0/radio DIO1. A periodic
+- **Wake source** — in the current firmware/build the only configured wake
+  source is EXTI0 on radio DIO1 (`Core/Src/stm32l4xx_it.c:291-294`); the
+  December-design `OBC_EXP_INT` is not configured and no RTC/LPTIM wake timer
+  is configured in this build. A periodic
   wake timer (RTC wakeup or LPTIM) must be added to the CubeMX config first,
   and any peripheral change must be reconciled with the OBC V2.0 netlist
   (`AGENTS.md` §4). Until a periodic timer exists, Stop is blocked by the
