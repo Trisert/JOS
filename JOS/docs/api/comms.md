@@ -12,18 +12,30 @@ Semtech SX1268 on SPI1.
 | SF / BW / CR | 10 / 125 kHz / 4/8 |
 | Data rate | 610 b/s |
 | Max packet | 64 B |
-| Output power | 22 dBm (driver setting; low-power link-budget scenario) |
-| TCXO | none (`0.0f` in the driver) |
+| Output power | 22 dBm (driver setting; matches the EPS-limited link-budget scenario — see alignment below) |
+| TCXO control | `0.0f` in the driver: no TCXO control/DIO3 voltage configured (does not prove the module has no TCXO) |
 
 ### Configuration alignment
 
-The driver's 22 dBm setting matches the link-budget scenario where the EPS
-limits transmission to +22 dBm. The link budget's full-power target is
-**+30 dBm** (`RED_LINK-ARPT_V0.5`, 2026-11-12), and the December status update
-names a **LoRa1262F30-433TCXO** QM module while the driver configures no TCXO.
-The frequency/BW/SF/CR are aligned; the power, module identity and TCXO setting
-need TT&C confirmation. See `docs/dev/radio-link-alignment.md` for the
-parameter-by-parameter comparison. No driver change is made from this note.
+Source for the link budget: `TTC_ANL_LinkDataBudget_V01` (date 06.04.2026,
+Version V01; change record V0.5, 22.12.2025). The power readings differ and
+are recorded side by side: driver 22 dBm; link budget +30 dBm full power and
++22 dBm in the EPS-limited scenario; SPF V3 Table X and TTC_DREP Tab. 4 list
+**31.6 dBm** as the LoRa1268F30 module operating power (`TASKS.md:58` records
+"Power 22 vs 31.6 dBm"). Driver 22 dBm matches the EPS-limited link-budget
+scenario. Vendored RadioLib accepts only -9..22 dBm (`SX1268.cpp:110-115`;
+`SX1262.cpp:109-114`), so +30 dBm and 31.6 dBm would require module-level PA
+control, not a chip-level `begin()`/`setOutputPower()` argument.
+
+CR 4/8 is aligned with the link budget, but `TASKS.md` records the open
+upstream decision "CR 4/8 JOS vs 4/5 upstream TT&C", so it is pending TT&C
+confirmation. The 03.12.2026 status update names a **LoRa1262F30-433TCXO** QM
+module; the driver passes `tcxoVoltage = 0.0f`, which means no TCXO
+control/DIO3 voltage is configured (`SX1268.h:41-44`; `SX126x.cpp:1380-1384`)
+and does not prove the module has no TCXO. Frequency/BW/SF are aligned; CR,
+power, module identity and TCXO setting need TT&C confirmation. See
+`docs/dev/radio-link-alignment.md` for the parameter-by-parameter comparison.
+No driver change is made from this note.
 
 ## API
 
