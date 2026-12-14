@@ -530,6 +530,162 @@ class RadioGPIOEvidenceTest(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(hil.main(["init", str(path)]), 1)
 
+    def test_obc_exp_int_template_keeps_null_j3_pin_with_note(self) -> None:
+        entry = self.document["pin_map"]["OBC_EXP_INT"]
+        self.assertIsNone(entry["j3_pin"])
+        self.assertTrue(entry["j3_pin_note"].strip())
+        self.assertIn("not routed on J3", entry["j3_pin_note"])
+
+    def test_obc_exp_int_non_null_j3_pin_fails_validation(self) -> None:
+        self.document["pin_map"]["OBC_EXP_INT"]["j3_pin"] = 12
+        self.document["pin_map"]["OBC_EXP_INT"]["j3_pin_note"] = "not routed on J3"
+        errors = hil.validate_document(self.document)
+        self.assertTrue(
+            any(
+                "pin_map.OBC_EXP_INT.j3_pin must be null (not routed on J3)" in error
+                for error in errors
+            )
+        )
+
+    def test_obc_exp_int_non_null_j3_pin_blocks_completion(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            document = self._complete_synthetic_record(root)
+            document["pin_map"]["OBC_EXP_INT"]["j3_pin"] = 12
+            document["pin_map"]["OBC_EXP_INT"]["j3_pin_note"] = "not routed on J3"
+            self.assertTrue(
+                any(
+                    "pin_map.OBC_EXP_INT.j3_pin must be null (not routed on J3)" in error
+                    for error in hil.validate_document(document, root)
+                )
+            )
+            self.assertTrue(
+                any(
+                    "pin_map.OBC_EXP_INT.j3_pin must be null (not routed on J3)" in error
+                    for error in hil.completion_errors(document, evidence_verified=True)
+                )
+            )
+
+    def test_artifact_path_with_nul_or_surrogate_is_rejected_without_raising(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for bad in ("bad\x00.txt", "bad\ud800.txt", "bad\udfff.txt"):
+                with self.subTest(path=repr(bad)):
+                    document = self._complete_synthetic_record(root)
+                    document["cases"][0]["evidence"][0]["path"] = bad
+                    errors = hil.validate_document(document, root)
+                    self.assertTrue(
+                        any(
+                            "must not contain NUL or surrogate characters" in error
+                            for error in errors
+                        )
+                    )
+
+    def test_cli_rejects_nul_and_surrogate_artifact_paths_without_traceback(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for index, bad in enumerate(("bad\x00.txt", "bad\ud800.txt")):
+                document = self._complete_synthetic_record(root)
+                document["cases"][0]["evidence"][0]["path"] = bad
+                path = root / f"evidence-{index}.json"
+                path.write_text(json.dumps(document), encoding="utf-8")
+                for command in ("check", "render"):
+                    with self.subTest(path=repr(bad), command=command):
+                        with contextlib.redirect_stdout(io.StringIO()) as stdout, (
+                            contextlib.redirect_stderr(io.StringIO())
+                        ) as stderr:
+                            self.assertEqual(
+                                hil.main(
+                                    [
+                                        command,
+                                        str(path),
+                                        "--evidence-root",
+                                        str(root),
+                                    ]
+                                ),
+                                1,
+                            )
+                        error_output = stderr.getvalue()
+                        self.assertEqual(stdout.getvalue(), "")
+                        self.assertIn("INVALID", error_output)
+                        self.assertIn("NUL or surrogate", error_output)
+                        self.assertNotIn("Traceback", error_output)
+                        error_output.encode("ascii")
+
+    def test_cli_path_with_nul_reports_invalid_without_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "bad\x00.json")
+            with contextlib.redirect_stdout(io.StringIO()) as stdout, (
+                contextlib.redirect_stderr(io.StringIO())
+            ) as stderr:
+                self.assertEqual(hil.main(["check", path]), 1)
+            error_output = stderr.getvalue()
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertIn("INVALID:", error_output)
+            self.assertNotIn("Traceback", error_output)
+            error_output.encode("ascii")
+
+    def test_non_integer_schema_version_and_issue_are_rejected(self) -> None:
+        for field, value in (
+            ("schema_version", 3.0),
+            ("issue", 54.0),
+            ("schema_version", True),
+            ("issue", False),
+        ):
+            with self.subTest(field=field, value=value):
+                document = copy.deepcopy(self.document)
+                document[field] = value
+                errors = hil.validate_document(document)
+                if field == "schema_version":
+                    expected = f"schema_version must be the integer {hil.SCHEMA_VERSION}"
+                else:
+                    expected = "issue must be the integer 54"
+                self.assertTrue(
+                    any(expected in error for error in errors), errors
+                )
+
+    def test_unknown_top_level_field_is_rejected(self) -> None:
+        self.document["unexpected_field"] = "x"
+        errors = hil.validate_document(self.document)
+        self.assertTrue(
+            any(
+                "document has unknown field 'unexpected_field'" in error
+                for error in errors
+            )
+        )
+
+    def test_unknown_case_field_is_rejected(self) -> None:
+        self.document["cases"][0]["unexpected_field"] = "x"
+        errors = hil.validate_document(self.document)
+        self.assertTrue(
+            any(
+                "cases[0] has unknown field 'unexpected_field'" in error
+                for error in errors
+            )
+        )
+
+    def test_unknown_evidence_field_is_rejected(self) -> None:
+        self.document["cases"][0]["evidence"] = [
+            {
+                "path": "artifact.log",
+                "sha256": "a" * 64,
+                "captured_at": "2026-12-13T00:00:00Z",
+                "description": "synthetic fixture",
+                "unexpected_field": "x",
+            }
+        ]
+        errors = hil.validate_document(self.document)
+        self.assertTrue(
+            any(
+                "cases[0].evidence[0] has unknown field 'unexpected_field'" in error
+                for error in errors
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

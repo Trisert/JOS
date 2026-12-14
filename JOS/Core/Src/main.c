@@ -752,6 +752,11 @@ static void MX_GPIO_Init(void)
 {
   GPIO_InitTypeDef GPIO_InitStruct = {0};
   /* USER CODE BEGIN MX_GPIO_Init_1 */
+  /* LEGACY OBC V2.0 (April) pins: PB1 is the DEPLOY_SENSE/LoRa_NRST mux
+     (idle HIGH = radio NOT in reset); PB2 is the TEMP 1-wire bus (idle
+     HIGH). The December design has no PB1 mux: RESET_RADIO is an expander
+     output and DEPLOY_CONFIRM an expander input. PB2 remains the TMP1827
+     1-wire bus, open-drain with pull-up. */
 
   /* USER CODE END MX_GPIO_Init_1 */
 
@@ -770,8 +775,8 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOE, GPIO_PIN_10|GPIO_PIN_12|GPIO_PIN_14, GPIO_PIN_RESET);
 
-  /*Configure GPIO pins Output Level : PB1 = legacy DEPLOY_SENSE/LoRa_NRST
-    mux idle HIGH (radio NOT in reset); PB2 = TEMP 1-wire bus idle HIGH */
+  /*Configure GPIO pins Output Level : PB1 = DEPLOY_SENSE/LoRa_NRST mux idle
+    HIGH (radio NOT in reset); PB2 = TEMP 1-wire bus idle HIGH */
   HAL_GPIO_WritePin(GPIOB, GPIO_PIN_1|GPIO_PIN_2, GPIO_PIN_SET);
 
   /*Configure GPIO pins : PC0 PC1 PC2 */
@@ -795,8 +800,7 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : PB1 — legacy DEPLOY_SENSE/LoRa_NRST mux, output idle
-    HIGH. December design: no mux; RESET_RADIO is an expander output. */
+  /*Configure GPIO pin : PB1 — DEPLOY_SENSE/LoRa_NRST mux, output idle HIGH */
   GPIO_InitStruct.Pin = GPIO_PIN_1;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;

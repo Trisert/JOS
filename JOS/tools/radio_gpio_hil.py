@@ -85,6 +85,21 @@ PIN_MAP_FIELDS = frozenset(
         "j3_pin_note",
     }
 )
+TOP_LEVEL_FIELDS = frozenset(
+    {
+        "schema_version",
+        "issue",
+        "operator",
+        "started_at",
+        "firmware",
+        "hardware",
+        "pin_map",
+        "cases",
+        "notes",
+    }
+)
+CASE_FIELDS = frozenset({"id", "title", "status", "observed", "blocker", "evidence"})
+EVIDENCE_FIELDS = frozenset({"path", "sha256", "captured_at", "description"})
 FIRMWARE_FIELDS = ("commit", "dirty", "image_sha256")
 HARDWARE_FIELDS = (
     "obc_board_revision",
@@ -154,6 +169,19 @@ def _is_nonempty(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _is_exact_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _path_has_unsafe_chars(value: str) -> bool:
+    return "\x00" in value or any(0xD800 <= ord(char) <= 0xDFFF for char in value)
+
+
+def _safe_text(value: Any) -> str:
+    """Return printable ASCII so error output cannot raise UnicodeEncodeError."""
+    return str(value).encode("ascii", "backslashreplace").decode("ascii")
+
+
 def _valid_timestamp(value: Any) -> bool:
     if not _is_nonempty(value):
         return False
@@ -188,10 +216,15 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
     errors: list[str] = []
     if not isinstance(document, dict):
         return ["document must be a JSON object"]
-    if document.get("schema_version") != SCHEMA_VERSION:
-        errors.append(f"schema_version must be {SCHEMA_VERSION}")
-    if document.get("issue") != 54:
-        errors.append("issue must be 54")
+    for key in document:
+        if key not in TOP_LEVEL_FIELDS:
+            errors.append(f"document has unknown field {key!r}")
+    schema_version = document.get("schema_version")
+    if not _is_exact_int(schema_version) or schema_version != SCHEMA_VERSION:
+        errors.append(f"schema_version must be the integer {SCHEMA_VERSION}")
+    issue = document.get("issue")
+    if not _is_exact_int(issue) or issue != 54:
+        errors.append("issue must be the integer 54")
 
     firmware = document.get("firmware")
     if not isinstance(firmware, dict):
@@ -257,6 +290,8 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
         if "j3_pin" not in entry:
             errors.append(f"pin_map.{signal}.j3_pin must be an integer 1..20 or null")
         j3_pin = entry.get("j3_pin")
+        if signal == "OBC_EXP_INT" and j3_pin is not None:
+            errors.append("pin_map.OBC_EXP_INT.j3_pin must be null (not routed on J3)")
         if j3_pin is not None and (
             not isinstance(j3_pin, int) or isinstance(j3_pin, bool) or not 1 <= j3_pin <= 20
         ):
@@ -309,12 +344,20 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
         if unknown is not None:
             errors.append(f"unknown case id: {unknown!r}")
 
-    root = evidence_root.resolve() if evidence_root is not None else None
+    root: Path | None = None
+    if evidence_root is not None:
+        try:
+            root = evidence_root.resolve()
+        except (OSError, ValueError):
+            errors.append("evidence_root could not be resolved")
     for index, case in enumerate(cases):
         path = f"cases[{index}]"
         if not isinstance(case, dict):
             errors.append(f"{path} must be an object")
             continue
+        for key in case:
+            if key not in CASE_FIELDS:
+                errors.append(f"{path} has unknown field {key!r}")
         for key in ("title", "observed", "blocker"):
             _optional_text(errors, case, key, path)
         status = case.get("status")
@@ -337,6 +380,9 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
             if not isinstance(artifact, dict):
                 errors.append(f"{artifact_path} must be an object")
                 continue
+            for key in artifact:
+                if key not in EVIDENCE_FIELDS:
+                    errors.append(f"{artifact_path} has unknown field {key!r}")
             for key in ("path", "sha256", "captured_at", "description"):
                 _required_text(errors, artifact, key, artifact_path)
             digest = artifact.get("sha256")
@@ -346,21 +392,38 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
                 errors.append(f"{artifact_path}.captured_at must include a timezone")
             relative = artifact.get("path")
             if _is_nonempty(relative):
-                if Path(relative).is_absolute():
+                if _path_has_unsafe_chars(relative):
+                    errors.append(
+                        f"{artifact_path}.path must not contain NUL or surrogate characters"
+                    )
+                elif Path(relative).is_absolute():
                     errors.append(
                         f"{artifact_path}.path must be relative to the evidence root"
                     )
                 elif root is not None:
-                    candidate = (root / relative).resolve()
+                    try:
+                        candidate = (root / relative).resolve()
+                    except (OSError, ValueError):
+                        errors.append(f"{artifact_path}.path could not be resolved")
+                        continue
                     try:
                         candidate.relative_to(root)
                     except ValueError:
                         errors.append(f"{artifact_path}.path escapes the evidence root")
                         continue
-                    if not candidate.is_file():
+                    try:
+                        is_file = candidate.is_file()
+                    except (OSError, ValueError):
+                        errors.append(f"{artifact_path}.path could not be inspected")
+                        continue
+                    if not is_file:
                         errors.append(f"{artifact_path}.path does not exist: {relative}")
                     elif isinstance(digest, str) and HEX64.fullmatch(digest):
-                        actual = _sha256(candidate)
+                        try:
+                            actual = _sha256(candidate)
+                        except (OSError, ValueError):
+                            errors.append(f"{artifact_path}.path could not be read")
+                            continue
                         if actual != digest:
                             errors.append(
                                 f"{artifact_path}.sha256 mismatch: expected {digest}, got {actual}"
@@ -417,6 +480,8 @@ def completion_errors(
                 f"pin_map.{signal}.carrier must be {expected_carrier!r} for completion"
             )
         j3_pin = entry.get("j3_pin")
+        if signal == "OBC_EXP_INT" and j3_pin is not None:
+            errors.append("pin_map.OBC_EXP_INT.j3_pin must be null (not routed on J3)")
         valid_pin = (
             isinstance(j3_pin, int)
             and not isinstance(j3_pin, bool)
@@ -512,8 +577,11 @@ def render_markdown(
 
 
 def _load(path: Path) -> Any:
-    with path.open("r", encoding="utf-8") as stream:
-        return json.load(stream)
+    try:
+        with path.open("r", encoding="utf-8") as stream:
+            return json.load(stream)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise ValueError(_safe_text(exc)) from exc
 
 
 def _check(args: argparse.Namespace) -> int:
@@ -525,14 +593,14 @@ def _check(args: argparse.Namespace) -> int:
         return 1
     try:
         document = _load(args.evidence)
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        print(f"INVALID: {exc}", file=sys.stderr)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        print(f"INVALID: {_safe_text(exc)}", file=sys.stderr)
         return 1
     errors = validate_document(document, args.evidence_root)
     if errors:
         print("INVALID evidence record:", file=sys.stderr)
         for error in errors:
-            print(f"- {error}", file=sys.stderr)
+            print(f"- {_safe_text(error)}", file=sys.stderr)
         return 1
     evidence_verified = args.evidence_root is not None
     missing = completion_errors(document, evidence_verified=evidence_verified)
@@ -545,7 +613,7 @@ def _check(args: argparse.Namespace) -> int:
     )
     if args.require_complete and missing:
         for error in missing:
-            print(f"INCOMPLETE: {error}", file=sys.stderr)
+            print(f"INCOMPLETE: {_safe_text(error)}", file=sys.stderr)
         return 2
     if args.command == "render":
         output = render_markdown(document, evidence_verified=evidence_verified)

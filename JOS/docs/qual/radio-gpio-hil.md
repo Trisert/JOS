@@ -108,8 +108,10 @@ state). These are requirement-level facts, not a released schematic:
 - `YMINUS-REQ-018` lists the expander outputs and marks `CS_CLOUD`,
   `NRST_EPS`, `NRST_AOCS` as open-drain. `YMINUS-REQ-019` lists
   `LORA_BUSY`, `LORA_DIO1`, `LORA_DIO3`, `DEPLOY_CONFIRM` as expander inputs.
-  `YMINUS-REQ-021`/`022` require the CS lines inactive high when the expander
-  is unconfigured and pulled up to always-on 3.3 V.
+  `YMINUS-REQ-021`/`022`/`023` require the six CS lines inactive high when the
+  expander is unconfigured: `YMINUS-REQ-022` pulls up five CS lines to
+  always-on 3.3 V, while `CS_CLOUD` is pulled up to the switched CLOUD 3.3 V
+  rail (`YMINUS-REQ-023`).
 - `BRIDGEMINUS-REQ-006`: the LoRa module NRESET is driven **only** by
   `RESET_RADIO`, on a net connected to no other signal. There is **no PB1
   reset/deploy multiplexer** in this design.
@@ -218,13 +220,16 @@ Before powering the target, record in a copy of
   `comms_board_revision`, `y_minus_board_revision`), the `OBC_EXP_INT` MCU
   EXTI edge (`obc_exp_int_exti_edge`), OBC/COMMS/expander schematic documents
   and revisions, expander bit-map document, expander I2C address,
-  `OBC_EXP_INT` pull-up document, harness document and revision;
+  `OBC_EXP_INT` pull-up document, harness document and revision, passive
+  deploy fixture procedure (`deploy_fixture_procedure`) and setup description
+  (`setup_description`);
 - observed net, `carrier`, port/pin, `j3_pin` and `j3_pin_note` for every
   signal in `pin_map`. Allowed `carrier` values are `expander` for every signal
   except `OBC_EXP_INT`, which must be `MCU` (null only in the unfilled
   template). The confirmed pins `CS_TTC=14`, `LORA_BUSY=13`, `LORA_DIO1=15`
-  must match exactly and no non-null `j3_pin` may repeat. A null `j3_pin`
-  requires a non-empty `j3_pin_note` explaining why it is pending (e.g. ICD);
+  must match exactly and no non-null `j3_pin` may repeat. `OBC_EXP_INT`
+  `j3_pin` must stay null (not routed on J3). A null `j3_pin` requires a
+  non-empty `j3_pin_note` explaining why it is pending (e.g. ICD);
   `RESET_RADIO`, `DEPLOY_CONFIRM` and `LORA_DIO3` must carry concrete unique
   `j3_pin` values for completion (the checked-in template keeps them null with
   the pending-ICD note).
@@ -236,11 +241,15 @@ or photograph of the setup/revision markings. Each artifact entry needs a
 run root; `..` escapes are rejected), SHA-256, timezone-qualified capture time
 and description. Keep original captures; a screenshot without the underlying
 capture is secondary evidence, not a replacement. Do not record expected values
-as observations. Case ids must be strings and each of the eight case ids must
-appear exactly once; unknown pins, keys or entry fields are rejected; unknown
-`firmware`/`hardware` fields and non-string values in string/null fields are
-rejected, and non-UTF-8 input is rejected as `INVALID:` with exit 1 instead of a
-traceback.
+as observations. `schema_version` must be the integer `3` and `issue` the
+integer `54` (booleans and floats are rejected). Case ids must be strings and
+each of the eight case ids must appear exactly once; unknown pins, top-level
+keys, `case` fields, `evidence` fields, `pin_map` fields or `firmware`/
+`hardware` fields and non-string values in string/null fields are rejected.
+Artifact paths must be relative and must not contain NUL or surrogate code
+points. Non-UTF-8 input or an unreadable/invalid path and structurally invalid
+records are rejected as `INVALID:` with exit 1 instead of a traceback; error
+output is ASCII-safe.
 
 Example commands, run from `JOS/`:
 
