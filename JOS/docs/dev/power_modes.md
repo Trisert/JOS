@@ -15,31 +15,45 @@ Description" in `RED_SPF_V3`; the same section is numbered §3.6.3 in the
 chapter-3 extract — numbering clash, see §3), repeated in `SW_DREP` §3.1 and
 puts s3 READY in "low-power mode". The new idle path calls
 `HAL_PWR_EnterSLEEPMode(PWR_MAINREGULATOR_ON, PWR_SLEEPENTRY_WFI)` from
-`vApplicationIdleHook()` and returns after each interrupt. The previous empty
-hook therefore no longer spins in Run mode. Tickless idle remains disabled,
-both 1 kHz tick sources remain unchanged, and no Stop/Standby entry exists.
-Current reduction, actual sleep/wake behavior and watchdog coexistence still
-require target HIL; none is claimed here. Stop remains blocked on wake source,
-timebase, watchdog, EPS SPI keep-alive transaction and DMA-quiescence decisions.
+`vApplicationIdleHook()` through `idle_power_enter_once()` (API:
+[docs/api/idle_power.md](../api/idle_power.md)) and returns after each
+interrupt. The previous empty hook therefore no longer spins in Run mode.
+Tickless idle remains disabled, both 1 kHz tick sources remain unchanged, and
+no Stop/Standby entry exists. Current reduction, actual sleep/wake behavior
+and watchdog coexistence still require target HIL; none is claimed here. Stop
+remains blocked by the STWD100 minimum timeout (1.12 s), the absence of a
+periodic wake timer, and by wake-source, timebase, EPS SPI keep-alive
+transaction and DMA-quiescence decisions.
 
 ## 0. Stop/Standby verdict and the V0 position (2026-12-14 review)
 
 The 2026-12-14 document review adds three independent hardware/requirement
 limits that were not quantified in the original T20 report. **A
 deterministic/long Stop is not qualified or implementable on the current OBC
-design, and V0 is Sleep-only.** A bounded Stop window shorter than 60 s that
-wakes on the radio DIO1 interrupt to send the EPS SPI keep-alive is only a
-conditional possibility, to be considered after SYS/ELE answer the open
-questions below. **Standby is treated separately and is likewise not
-qualified/implementable**: it additionally loses core/RAM state and has no
-periodic wake timer on this board. Any one of the three limits below is
-sufficient to block a deterministic/long Stop or Standby.
+design, and V0 is Sleep-only.** Stop is blocked by two independent facts: the
+external STWD100 has tWD minimum 1.12 s and resets the board unless WDI
+receives an edge faster than that, while in Stop the core and kick task do not
+run so no WDI edge is produced; and there is no periodic wake timer on this
+board, so nothing can schedule a wake before that limit or a periodic EPS
+keep-alive. Radio DIO1 is an asynchronous event, not a periodic timer; waking
+on DIO1 cannot guarantee either the WDI edge or the 60 s EPS SPI keep-alive.
+**Standby is treated separately and is likewise not qualified/implementable**:
+STM32L4 Standby turns off the core/main regulator (low-power regulator only if
+SRAM2 retention is enabled), loses SRAM1 and register contents except for
+registers in the Backup domain and Standby circuitry (backup-domain registers
+survive per the HAL note, but this build does not clock the RTC), makes SRAM2
+retention optional via `PWR_CR3.RRS` (HAL `stm32l4xx_hal_pwr.c:540-547`,
+especially `:541-544`; `stm32l4xx_hal_pwr_ex.h:284-290`), and this build does
+not configure that retention (`Core/Inc/stm32l4xx_hal_conf.h:72`;
+`Core/Src/sram2_parity.c:130-132`). It also has no periodic wake timer on
+this board. Any one of the three limits below is sufficient to block a
+deterministic/long Stop or Standby.
 
 | Limit | Documented fact | Consequence for Stop/Standby |
 |---|---|---|
-| External watchdog STWD100 | `OBC-REQ-052` (`Schede.xlsx`, 2026-12-12): timeout window **1.12 s minimum / 2.24 s maximum** (1.6 s typical). Minimum tWD 1.12 s is the earliest possible STWD100 reset, so firmware must toggle WDI faster than 1.12 s; maximum tWD 2.24 s is the guaranteed reset if no edge arrives. The kick is produced by the 500 ms monitor task (`App/obsw/watchdog.c`). | In Stop the core and the kick task do not run, so no WDI edge is produced. A Stop window beyond the 1.12 s minimum risks an STWD100 reset; a window beyond the 2.24 s maximum guarantees one. Stop would need a hardware/keeper path for WDI, which does not exist. |
-| EPS SPI keep-alive | `EPS-REQ-069` / `EPS-REQ-070` (`Schede.xlsx`): the EPS resets the OBC when no SPI transaction has been received for **60 s**, and repeats the reset every 60 s without limit. | A Stop longer than 60 s guarantees an EPS-driven OBC reset. Any Stop design must either bound the window below 60 s and wake to send SPI, or negotiate a different EPS policy. No EPS SPI transaction exists today (`bms_poll()` is an unimplemented seam returning `-1`), so the keep-alive is also unsatisfied in shallow Sleep. |
-| No LSE / RTC / LPTIM wake timer | `OBC-REQ-017`: on-board time from the **internal oscillator, no external crystal**; the OBC BOM has no 32.768 kHz crystal, the RTC is not clocked in this build (`HAL_RTC_MODULE_ENABLED` off), and `JOS.ioc` has no LPTIM instance. The only wake source today is EXTI (legacy DIO1; December design `OBC_EXP_INT`). | Stop stops the core clocks; without an RTC/LPTIM wake timer there is no periodic wake for the beacon, the watchdog kick, the EPS SPI keep-alive or the timebase. A radio/expander interrupt alone cannot provide a deterministic schedule. |
+| External watchdog STWD100 | `OBC-REQ-052` (`Schede.xlsx`, 2026-12-12): timeout window **1.12 s minimum / 2.24 s maximum** (1.6 s typical). Minimum tWD 1.12 s is the earliest possible STWD100 reset, so firmware must toggle WDI faster than 1.12 s; maximum tWD 2.24 s is the guaranteed reset if no edge arrives. The kick is produced by the 500 ms monitor task (`App/obsw/watchdog.c:443-470,548-549`; `App/obsw/watchdog.h:34`). | In Stop the core and the kick task do not run, so no WDI edge is produced. A Stop window beyond the 1.12 s minimum risks an STWD100 reset; a window beyond the 2.24 s maximum guarantees one. Stop would need a hardware/keeper path for WDI, which does not exist. |
+| EPS SPI keep-alive | `EPS-REQ-069` / `EPS-REQ-070` (`Schede.xlsx`): the EPS resets the OBC when no SPI transaction has been received for **60 s**, and repeats the reset every 60 s without limit. | A Stop longer than 60 s guarantees an EPS-driven OBC reset. A bounded window would still need a periodic wake/transaction schedule; radio DIO1 is not periodic and cannot guarantee the 60 s keep-alive. No EPS SPI transaction exists today (`bms_poll()` is an unimplemented seam returning `-1`), so the keep-alive is also unsatisfied in shallow Sleep. |
+| No LSE / RTC / LPTIM wake timer | `OBC-REQ-017`: on-board time from the **internal oscillator, no external crystal**; the OBC BOM has no 32.768 kHz crystal, the RTC is not clocked in this build (`HAL_RTC_MODULE_ENABLED` off, `Core/Inc/stm32l4xx_hal_conf.h:72`, no backup-domain access — `Core/Src/sram2_parity.c:130-132`), and `JOS.ioc` has no LPTIM instance (`JOS.ioc:259-261`; LPTIM module off, `Core/Inc/stm32l4xx_hal_conf.h:60`). The only wake source today is EXTI (legacy DIO1; December design `OBC_EXP_INT`). | Stop stops the core clocks; without an RTC/LPTIM wake timer there is no periodic wake for the beacon, the watchdog kick, the EPS SPI keep-alive or the timebase. A radio/expander interrupt alone cannot provide a deterministic schedule. |
 
 **V0 position: Sleep-only.** The shallow main-regulator Sleep/WFI already
 implemented in SFW-01.8 is the only power mode compatible with the current
@@ -53,8 +67,13 @@ EPS SPI keep-alive (`EPS-REQ-069` / `EPS-REQ-070`): the 1 Hz scheduler calls
 keep-alive therefore remains an independent blocker for Sleep and for any
 deeper mode. Sleep needs no new hardware and no unapproved requirement
 interpretation. This is a **V0 engineering position, not a claim that Sleep
-meets the operational power target**: no current saving has been measured, and
-the specification does not give a current budget or a required mode.
+meets the operational power target**: SPF V3 Table 3.14 gives mode power
+budgets (TOTAL WITH MARGIN 403.2 mW Critical / 1288.8 mW Active / 633.6 mW
+Ready; OBC 24 / 60 / 48 mW with OBC `Uc` 20 / 50 / 40 mW at 100% duty —
+`RED_SPF_V3.docx.txt:2026-2159`), but it does not specify which MCU low-power
+mode (Sleep/Stop) implements those budgets, gives no measured current, and
+does not state whether the power target is a requirement for V0. Sleep is not
+claimed to meet the budget: current draw is unmeasured.
 
 The remaining SYS/ELE questions are tracked in issue #97. For V0 the relevant
 ones are:
@@ -66,8 +85,10 @@ ones are:
 3. Is a periodic wake timer (RTC/LPTIM) a required OBC change, or is
    interrupt-only wake acceptable for V0?
 4. How must the HAL/FreeRTOS timebase behave across any deeper mode?
-5. Does the EPS 60 s SPI keep-alive permit a Stop window shorter than 60 s, or
-   does EPS require the OBC to remain in Run/Sleep and keep transacting?
+5. How must the EPS 60 s SPI keep-alive be met in a low-power mode, given that
+   Stop is blocked by the STWD100 1.12 s minimum timeout and the missing
+   periodic wake timer (radio DIO1 alone cannot schedule periodic
+   transactions)?
 6. Is Sleep-only an acceptable V0 answer, or is a measured current target a
    requirement before the design freeze?
 7. The §3.6 numbering clash between the two SPF copies remains open.
@@ -77,8 +98,9 @@ three limits above are requirements/hardware facts; the conclusion that they
 block a deterministic/long Stop and Standby, and that the current Sleep-only
 path leaves the EPS keep-alive unsatisfied, is a documented engineering
 inference, to be confirmed by SYS/ELE in #97 before any deeper mode is designed.
-A bounded Stop (<60 s, wake on radio DIO1) stays only a conditional possibility
-until those answers exist.
+Stop remains blocked by the 1.12 s STWD100 limit and the missing periodic wake
+timer; radio DIO1 wake is not periodic and cannot guarantee either the WDI edge
+or the 60 s EPS keep-alive.
 
 Line numbers for the SharePoint corpus refer to the extracted `.txt` files in
 the local working copy (`sp_findings/spf_v3/`, produced by the 2026-09-12
@@ -89,11 +111,11 @@ repo**, so both document and section are named alongside the line.
 
 | Mode | Evidence |
 |------|----------|
-| Sleep | `ELE_DREP_Architecture_V01.docx.txt:296-297`; HAL `Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr.c:444` (`HAL_PWR_EnterSLEEPMode`), doc comment `:421-441` |
-| Stop 0 / Stop 1 / Stop 2 | `ELE_DREP…:296-297`; `stm32l4xx_hal_pwr.c:523` (`HAL_PWR_EnterSTOPMode`, dispatches to `stm32l4xx_hal_pwr_ex.c:1188/1239/1292`), doc comment `stm32l4xx_hal_pwr.c:493-517` |
-| Standby | `ELE_DREP…:296-297`; `stm32l4xx_hal_pwr.c:556`, doc comment `:540-547` |
+| Sleep | `ELE_DREP_Architecture_V01.docx.txt:296-297`; HAL `Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr.c:444` (`HAL_PWR_EnterSLEEPMode`), doc comment `:420-443` |
+| Stop 0 / Stop 1 / Stop 2 | `ELE_DREP…:296-297`; `stm32l4xx_hal_pwr.c:523` (`HAL_PWR_EnterSTOPMode`, dispatches to `stm32l4xx_hal_pwr_ex.c:1188/1239/1292`), doc comment `stm32l4xx_hal_pwr.c:493-522`; Stop 0 notes `stm32l4xx_hal_pwr_ex.c:1166-1187` |
+| Standby | `ELE_DREP…:296-297`; `stm32l4xx_hal_pwr.c:556`, doc comment `:538-555` (RRS/SRAM2 retention `:540-547`; `stm32l4xx_hal_pwr_ex.h:284-290`) |
 | Shutdown | `ELE_DREP…:296-297`; `stm32l4xx_hal_pwr_ex.c:1334` |
-| Low-power Run / Low-power Sleep | **not listed** in the ELE table; present in the delivered HAL (`stm32l4xx_hal_pwr_ex.c:1129` `HAL_PWREx_EnableLowPowerRunMode`; Sleep notes `stm32l4xx_hal_pwr.c:424-439`) |
+| Low-power Run / Low-power Sleep | **not listed** in the ELE table; present in the delivered HAL (`stm32l4xx_hal_pwr_ex.c:1129` `HAL_PWREx_EnableLowPowerRunMode`; Sleep notes `stm32l4xx_hal_pwr.c:427-435`) |
 
 The ELE row is the *documented* capability set of the flight part
 (`STM32L496VGT3 key features`, `ELE_DREP_Architecture_V01.docx.txt:273`;
@@ -102,12 +124,13 @@ set of modes this build can actually enter. The two agree on
 Sleep/Stop/Standby/Shutdown.
 
 Wake-up sources configured today: **EXTI0 only**, wired to the radio DIO1
-(`Core/Src/stm32l4xx_it.c:291-293`). There is no RTC and no LPTIM peripheral
+(`Core/Src/stm32l4xx_it.c:291-294`). There is no RTC and no LPTIM peripheral
 in the CubeMX configuration: `Core/Src/main.c:82-89` has no
 `MX_RTC_Init`/`MX_LPTIM_Init`, `JOS.ioc:259-261` lists LPTIM only as RCC
 frequency parameters, and the RTC is documented as **not clocked in this
-build** (`HAL_RTC_MODULE_ENABLED` off, no backup-domain access —
-`Core/Src/sram2_parity.c:131-133`). No periodic wake timer therefore exists
+build** (`HAL_RTC_MODULE_ENABLED` off, `Core/Inc/stm32l4xx_hal_conf.h:72`, no
+backup-domain access — `Core/Src/sram2_parity.c:130-132`; LPTIM module off,
+`Core/Inc/stm32l4xx_hal_conf.h:60`). No periodic wake timer therefore exists
 on the board as configured.
 
 ## 2. (b) What the documentation set requires of the OBSW
@@ -118,12 +141,17 @@ on the board as configured.
 | s3 READY — "Post-task idle; available for uplink; controllers in low-power mode" | `SYS_SPF…3.6.docx.txt:137`; `SW_DREP…:202`; `RED_SPF…:2348` |
 | s3 READY — "Post-task idle state; low-power mode"; operational constraint "Low-power mode; payload execution not active" | `RED_SPF_V3.docx.txt:700` (Tab. 1.8) and `:708` |
 | s4 ACTIVE — "controllers in medium-power mode" | `SYS_SPF…3.6.docx.txt:141`; `SW_DREP…:206`; `RED_SPF…:2352` |
+| Power and energy budgets per operational mode | SPF V3 Table 3.14 "Power and energy budget" — `RED_SPF_V3.docx.txt:2026-2159` (title `:2027`; columns `:2030-2036`): TOTAL WITH MARGIN `:2156-2159` = **403.2 mW Critical / 1288.8 mW Active / 633.6 mW Ready** (extract uses decimal commas); OBC row `:2094-2097` = **24 / 60 / 48 mW** and OBC `Uc` `:2098-2104` = **20 / 50 / 40 mW at 100% duty**, in Critical / Active / Ready order. The following paragraph (`:2165`) describes these as expected peak estimates from datasheets and the STM32CubeIDE Power Consumption Tool, with 20% subsystem and 20% total margins — not measurements. |
 
-**What the set does *not* specify** (checked, not assumed: a grep of the
-recovered corpus for `wake`/`wakeup` returns only the s1 INIT rows, "Boot or
-wake-up phase" — `RED_SPF_V3.docx.txt:630`, `SW_DREP…:194`, `SYS_SPF…:129`):
+**What remains unspecified** (checked, not assumed: a grep of the recovered
+corpus for `wake`/`wakeup` returns only the s1 INIT rows, "Boot or wake-up
+phase" — `RED_SPF_V3.docx.txt:630` and `:2340`, `SW_DREP…:194`,
+`SYS_SPF…:129`):
 
-- which mode (Sleep vs Stop 0/1/2) the OBSW must use, in which state;
+- which MCU low-power mode (Sleep vs Stop 0/1/2) implements the Table 3.14
+  mode budgets, in which state;
+- measured current (Table 3.14 is a budget, not a measurement) and whether
+  that power target is a requirement for V0;
 - wake sources, wake latency, sleep-window lengths or any duty-cycle target;
 - the behaviour of the HAL 1 ms timebase (TIM6) or of the FreeRTOS tick
   across a sleep/stop;
@@ -134,7 +162,9 @@ wake-up phase" — `RED_SPF_V3.docx.txt:630`, `SW_DREP…:194`, `SYS_SPF…:129`
 
 As written, the requirement is satisfiable by the *shallowest* Sleep
 implementation; Stop/Standby are not a spec mandate (and are blocked on this
-design, §0).
+design, §0). The Table 3.14 budgets are not claimed to be met by the current
+Sleep-only path: mode mapping, measured current and the V0 requirement status
+are open.
 
 ## 3. Section numbering: the SPF does not number §3.6 the same way twice
 
@@ -146,7 +176,7 @@ report read only one of them.
 
 | Copy | Section holding the power-mode requirement | Evidence |
 |------|-------------------------------------------|----------|
-| `RED_SPF_V3.docx.txt` — the full SPF V3 | **§3.6.4 "OBSW Design Description"**; §3.6.5 is Memory Budget | ToC `:96-97`; body heading immediately before the requirement sentence at `:2257` |
+| `RED_SPF_V3.docx.txt` — the full SPF V3 | **§3.6.4 "OBSW Design Description"**; §3.6.5 is Memory Budget | ToC `:96-97`; body heading `:2256` immediately before the requirement sentence at `:2257` |
 | `SYS_SPF_V3Chapter3Paragraph3.6.docx.txt` — the chapter-3 deliverable | **§3.6.3 "OBSW Design Description"**; §3.6.4 is Memory Budget | `:45` (heading), `:46` (requirement), `:230` (Memory Budget) |
 
 The full document's own cross-reference sides with the *extract*: a
@@ -171,14 +201,14 @@ finding, a citation read from a single copy of the corpus.)
 
 | Fact | Evidence |
 |------|----------|
-| FreeRTOS idle hook **enabled and now enters shallow Sleep** through the HAL on every iteration; WFI returns after an enabled interrupt so idle cleanup can continue | `JOS/Core/Inc/FreeRTOSConfig.h:85` (`configUSE_IDLE_HOOK 1`); `JOS/Core/Src/freertos.c:64-85`; target wrapper in `App/obsw/idle_power.c` |
-| Tickless idle **not configured**: `configUSE_TICKLESS_IDLE` absent from `FreeRTOSConfig.h` → kernel default `0`; this change does not suppress either tick, and `freertos.c` now rejects a non-zero value at compile time | `Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h:761-762`; the tickless hook only compiles when enabled (`…/ARM_CM4F/port.c:508-510`, `__attribute__((weak))`); guard in `Core/Src/freertos.c` |
-| One mission idle power-mode entry now exists; **zero** `HAL_PWR_EnterSTOPMode`, `HAL_PWREx_EnterSTOP*`, Standby or Shutdown calls were added | `Core/Src/freertos.c` (`HAL_PWR_EnterSLEEPMode`); other PWR uses remain voltage scaling, clock enable and backup-domain unlock |
-| CPU remains at VOS1 + MSI→PLL 80 MHz, Flash latency 4; no Low-power Run transition is attempted | `Core/Src/main.c:314` (`SystemClock_Config`), `:321-324`, MSI range 6 / PLL ×40 ÷2 at `:332-337`, `:354` (`FLASH_LATENCY_4`) |
-| The SPI1 DMA chunk wait also uses `__WFI()`, independently of the new idle Sleep path; it remains bounded by the baud-derived timeout and wakes on DMA IRQ or TIM6 tick | `App/comms/radiolib_hal.cpp:201`; rationale `:9-13` and `:194-196`; timeout `:184`, guard `:197-199`; DMA IRQs `Core/Src/stm32l4xx_it.c:247-255` |
-| HAL timebase = TIM6 (1 ms); SysTick = FreeRTOS only | `Core/Src/stm32l4xx_hal_timebase_tim.c:5,79,102`; `Core/Src/stm32l4xx_it.c:198-218` and `:257-271`; `AGENTS.md` §4 |
-| Two watchdogs run from sources that do not stop when the core sleeps: IWDG from LSI (~30.8 s guaranteed margin) and the external **STWD100** (`WD_IN` = PC15, requires an *edge* faster than tWD min 1.12 s; max 2.24 s guarantees reset if no edge) | `Core/Src/hw_watchdog.c:34-47` (timeout budget), `:113-127` (kick + STWD100), `Core/Inc/main.h:96-104` (JP1 strap, `EXT_WD_Pin`); refresh cadence 500 ms and single owner: `App/obsw/watchdog.c:412-423`; already noted in `docs/arch/README.md:80-81` |
-| The shipped SPI path *assumes* the DMA keeps progressing while the core is in the WFI sleep | comment `App/comms/radiolib_hal.cpp:194-196`; this assumption is what a deeper mode must re-validate per mode |
+| FreeRTOS idle hook **enabled and now enters shallow Sleep** through the HAL on every iteration; WFI returns after an enabled interrupt so idle cleanup can continue | `JOS/Core/Inc/FreeRTOSConfig.h:85` (`configUSE_IDLE_HOOK 1`); `JOS/Core/Src/freertos.c:71-91`; target wrapper in `App/obsw/idle_power.c` (API: `docs/api/idle_power.md`) |
+| Tickless idle **not configured**: `configUSE_TICKLESS_IDLE` absent from `FreeRTOSConfig.h` → kernel default `0`; this change does not suppress either tick, and `freertos.c` now rejects a non-zero value at compile time | `Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h:761-762`; the tickless hook only compiles when enabled (`…/ARM_CM4F/port.c:508-510`, `__attribute__((weak))`); guard in `Core/Src/freertos.c:30-34` |
+| One mission idle power-mode entry now exists; **zero** `HAL_PWR_EnterSTOPMode`, `HAL_PWREx_EnterSTOP*`, Standby or Shutdown calls were added | `Core/Src/freertos.c:71-91` (`HAL_PWR_EnterSLEEPMode` at `:76`); other PWR uses remain voltage scaling, clock enable and backup-domain unlock |
+| CPU remains at VOS1 + MSI→PLL 80 MHz, Flash latency 4; no Low-power Run transition is attempted | `Core/Src/main.c:316` (`SystemClock_Config`), `:321-323` (voltage scaling), `:331-341` (MSI range 6 / PLL ×40 ÷2 at `:334,338-339`), `:356` (`FLASH_LATENCY_4`) |
+| The SPI1 DMA chunk wait also uses `__WFI()`, independently of the new idle Sleep path; it remains bounded by the baud-derived timeout and wakes on DMA IRQ or TIM6 tick | `App/comms/radiolib_hal.cpp:239`; rationale `:7-14` and `:194-196`; timeout `:206`, guard `:230-240`; DMA IRQs `Core/Src/stm32l4xx_it.c:247-255` |
+| HAL timebase = TIM6 (1 ms); SysTick = FreeRTOS only | `Core/Src/stm32l4xx_hal_timebase_tim.c:5,79,102`; `Core/Src/stm32l4xx_it.c:198-225` and `:257-273`; `AGENTS.md` §4 |
+| Two watchdogs run from sources that do not stop when the core sleeps: IWDG from LSI (~30.8 s guaranteed margin) and the external **STWD100** (`WD_IN` = PC15, requires an *edge* faster than tWD min 1.12 s; max 2.24 s guarantees reset if no edge) | `Core/Src/hw_watchdog.c:36-54` (timeout budget), `:125-143` (kick + STWD100); `Core/Inc/main.h:97-105` (JP1 strap `:100-101`, `EXT_WD_Pin` `:104-105`); refresh cadence 500 ms and single owner: `App/obsw/watchdog.c:443-470,548-549` (`App/obsw/watchdog.h:34`); already noted in `docs/api/obsw.md:42-57` and `docs/arch/README.md:74` |
+| The shipped SPI path *assumes* the DMA keeps progressing while the core is in the WFI sleep | comment `App/comms/radiolib_hal.cpp:222-229`, loop `:230-240`; this assumption is what a deeper mode must re-validate per mode |
 
 The MCU capability is now used in two distinct paths: the pre-existing bounded
 DMA wait and the new mission idle Sleep entry. The latter deliberately keeps
@@ -191,14 +221,15 @@ the timing contract unchanged and has no persistent "asleep" software state.
 **Implemented in SFW-01.8:** `idle_enter_sleep_wfi()` in the CubeMX USER CODE
 block calls `HAL_PWR_EnterSLEEPMode(PWR_MAINREGULATOR_ON,
 PWR_SLEEPENTRY_WFI)` and the hook invokes it through
-`idle_power_enter_once()`. The HAL clears `SLEEPDEEP` before executing WFI
-(`stm32l4xx_hal_pwr.c:473-474`; WFI at `:477-480`). The host helper tests the
-callable/refusal contract, not MCU power behavior; ARM disassembly confirms
-that the idle hook reaches `idle_power_enter_once` and that
-`idle_enter_sleep_wfi` and `HAL_PWR_EnterSLEEPMode` are retained in the image.
+`idle_power_enter_once()` (API: `docs/api/idle_power.md`). The HAL clears
+`SLEEPDEEP` before executing WFI (`stm32l4xx_hal_pwr.c:473-474`; WFI at
+`:477-480`). The host helper tests the callable/refusal contract, not MCU
+power behavior; ARM disassembly confirms that the idle hook reaches
+`idle_power_enter_once` and that `idle_enter_sleep_wfi` and
+`HAL_PWR_EnterSLEEPMode` are retained in the image.
 
 The tick stays active, so an interrupt serviced between the idle hook entry and
-WFI can delay the next wake by at most one 1 kHz tick. `Core/Src/freertos.c`
+WFI can delay the next wake by at most one 1 kHz tick. `Core/Src/freertos.c:30-34`
 now has a compile-time guard that rejects `configUSE_TICKLESS_IDLE != 0`; a
 future tickless change must first replace that bound with an explicit wake
 timer and re-validate the timebase, watchdog and DMA assumptions. This is a
@@ -219,7 +250,7 @@ The design consequences remain:
   measured, and suppressing the TIM6 tick would interact with every
   `HAL_GetTick()` timeout in the tree (SPI chunk timeouts, I2C/FRAM, Flash).
 - **Tickless as shipped = still Sleep.** The vendored port's tickless path
-  stops the SysTick (`…/ARM_CM4F/port.c:521-527`) and executes a plain `wfi`
+  stops the SysTick (`…/ARM_CM4F/port.c:521-525`) and executes a plain `wfi`
   (`:583`); a plain WFI is Sleep because Stop requires setting `SLEEPDEEP`
   first — which the HAL does explicitly only for Stop
   (`stm32l4xx_hal_pwr_ex.c:1196-1197`) and clears for Sleep
@@ -227,7 +258,7 @@ The design consequences remain:
   `vPortSuppressTicksAndSleep` and/or the `configPRE_SLEEP_PROCESSING` /
   `configPOST_SLEEP_PROCESSING` hooks (`port.c:573-586`).
 - Idle-hook contract: the hook must return so the idle task can clean up
-  deleted tasks (`Core/Src/freertos.c:66-73`); WFI returns on the next
+  deleted tasks (`Core/Src/freertos.c:81-91`); WFI returns on the next
   interrupt, so it is compatible, but the hook must not block.
 
 ### Stop path (only if the team wants real savings)
@@ -235,12 +266,14 @@ The design consequences remain:
 - **Wake source** — none exists today beyond EXTI0/radio DIO1. A periodic
   wake timer (RTC wakeup or LPTIM) must be added to the CubeMX config first,
   and any peripheral change must be reconciled with the OBC V2.0 netlist
-  (`AGENTS.md` §4). Until then, any bounded Stop entry can only be woken by
-  radio DIO1, and remains conditional on the SYS/ELE answers in §0.
+  (`AGENTS.md` §4). Until a periodic timer exists, Stop is blocked by the
+  1.12 s STWD100 limit and the missing periodic wake schedule; radio DIO1 wake
+  is not periodic and cannot guarantee either the WDI edge or the 60 s EPS
+  SPI keep-alive.
 - **Timebase** — Stop stops all VCORE clocks (HAL doc
-  `stm32l4xx_hal_pwr.c:498-505`; Stop 0 `stm32l4xx_hal_pwr_ex.c:1164-1177`)
+  `stm32l4xx_hal_pwr.c:498-505`; Stop 0 notes `stm32l4xx_hal_pwr_ex.c:1170-1174`)
   and on exit the system clock comes back from HSI or MSI, selected by
-  `STOPWUCK` (`stm32l4xx_hal_pwr.c:506-509`) — not the 80 MHz PLL
+  `STOPWUCK` (`stm32l4xx_hal_pwr.c:506-508`) — not the 80 MHz PLL
   configuration. `SystemClock_Config()` and Flash latency must be re-applied
   and the HAL tick restarted; every `HAL_GetTick()`-based timeout and the
   FreeRTOS tick accounting must be re-examined. **Not fully verifiable from
@@ -249,15 +282,17 @@ The design consequences remain:
 - **Watchdogs set the ceiling** — IWDG keeps counting from LSI (no refresh →
   reset in ≤~30.8 s) and the external STWD100 needs a WDI *edge* faster than
   tWD min 1.12 s (earliest possible reset; max 2.24 s guarantees reset if no
-  edge) (`Core/Src/hw_watchdog.c:34-47,113-127`), while today the kick
+  edge) (`Core/Src/hw_watchdog.c:36-54,125-143`), while today the kick
   comes from a 500 ms monitor task that does not run during a sleep
-  (`App/obsw/watchdog.c:412-423`). Any Stop design needs one of: sleep
-  windows shorter than the 1.12 s minimum tWD; the kick parked on a wake
-  timer; or the JP1 strap disabling the external WD (`Core/Inc/main.h:99-100`).
+  (`App/obsw/watchdog.c:443-470,548-549`; `App/obsw/watchdog.h:34`). Any Stop
+  design needs a periodic wake/keeper that produces the WDI edge faster than
+  1.12 s (and a periodic wake schedule for the EPS keep-alive/timebase), or
+  the JP1 strap disabling the external WD (`Core/Inc/main.h:97-105`, JP1 at
+  `:100-101`); a radio DIO1 wake cannot provide that schedule.
   What the watchdogs *should* do in low-power is **not specified** — SYS/ELE + HIL.
 - **DMA / bus quiescence** — the radio path relies on DMA + IRQ while the
-  core waits (`App/comms/radiolib_hal.cpp:9-13`), FRAM is on I2C1. In Stop
-  the DMA clocks stop, so Stop may only be entered with no transfer in
+  core waits (`App/comms/radiolib_hal.cpp:7-14,222-240`), FRAM is on I2C1.
+  In Stop the DMA clocks stop, so Stop may only be entered with no transfer in
   flight; no such gate exists today, and building one touches task/ISR
   interaction (out of scope for this shallow-Sleep increment).
 - **Validation** — power draw and wake behaviour need hardware (HIL, issue
@@ -272,12 +307,17 @@ The design consequences remain:
    implemented with the existing ticks; this addresses the previously open
    implementation choice between an empty idle loop and shallow Sleep. It does
    not answer whether SYS requires deeper savings, and no current reduction is
-   claimed from compilation or host tests.
+   claimed from compilation or host tests. SPF V3 Table 3.14 budgets are not
+   claimed to be met: which low-power mode implements them, measured current,
+   and whether the target is a requirement for V0 remain unspecified.
 3. **Do not start Stop/Standby/tickless** before SYS/ELE answer: (a) whether
    "low-power mode" in the s3 row binds the OBC MCU at all; (b) the watchdog
    policy in low power; (c) the periodic wake source; and (d) the EPS SPI
-   keep-alive transaction/ICD. DMA quiescence and clock restoration then need a
-   target design and tests.
+   keep-alive transaction/ICD. Stop is additionally blocked now by the
+   STWD100 1.12 s limit and the absence of a periodic wake timer; radio DIO1
+   wake is not periodic and cannot guarantee either the WDI edge or the 60 s
+   EPS keep-alive. DMA quiescence and clock restoration then need a target
+   design and tests.
 4. Target acceptance still requires measured current, observed wake on the
    SysTick/TIM6 and radio/DMA interrupt paths, continued watchdog refresh and
    task cleanup, and a bounded TX/RX soak. Record exact firmware and board
@@ -318,7 +358,8 @@ wake source remain unimplemented. CI must be read on the exact PR head.
 
 - SPF V3 §3.6 extract: `SYS_SPF_V3Chapter3Paragraph3.6.docx.txt` (lines cited
   above), recovered copy under `sp_findings/spf_v3/` — **outside this repo**.
-- `RED_SPF_V3.docx.txt`, `SW_DREP_Architecture_V01.docx.txt`,
+- `RED_SPF_V3.docx.txt` (including Table 3.14 power/energy budget, `:2026-2159`),
+  `SW_DREP_Architecture_V01.docx.txt`,
   `ELE_DREP_Architecture_V01.docx.txt` — same location.
 - Repo evidence: paths cited inline; vendored HAL `HAL_PWR_EnterSLEEPMode` and
   the ARM disassembly for the new call path. The historical "no power-mode

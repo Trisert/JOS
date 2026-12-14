@@ -56,6 +56,14 @@ Vincolo: il periodo di kick (500 ms) deve restare < tWD minimo del variant Y
 (datasheet STWD100 DocID14134 Rev 11, Tab. 4: tWD = 1,12 s min / 1,6 s tip /
 2,24 s max) — margine ~2x sul caso peggiore.
 
+## Idle Power (`App/obsw/idle_power.c`)
+
+The idle-only power policy exposes `idle_power_enter_once()`. The FreeRTOS
+idle hook supplies `HAL_PWR_EnterSLEEPMode(PWR_MAINREGULATOR_ON,
+PWR_SLEEPENTRY_WFI)` and the call returns after the interrupt wake. There is no
+Stop, Standby or Shutdown entry. See [idle_power.md](idle_power.md) and
+`docs/dev/power_modes.md`.
+
 ## LastStates Pool (`App/memory/memory.c`)
 
 Flash-backed ring buffer of state transitions — primary forensic tool.
