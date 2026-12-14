@@ -13,6 +13,8 @@ on:
       - 'JOS/docs/**'
       - 'JOS/tools/check_mermaid.py'
       - 'JOS/tools/test_check_mermaid.py'
+      - 'JOS/tools/radio_gpio_hil.py'
+      - 'JOS/tools/test_radio_gpio_hil.py'
       - 'JOS/tools/requirements-docs.txt'
       - 'JOS/tools/mermaid-puppeteer.json'
       - '.github/workflows/docs.yml'
@@ -21,6 +23,8 @@ on:
       - 'JOS/docs/**'
       - 'JOS/tools/check_mermaid.py'
       - 'JOS/tools/test_check_mermaid.py'
+      - 'JOS/tools/radio_gpio_hil.py'
+      - 'JOS/tools/test_radio_gpio_hil.py'
       - 'JOS/tools/requirements-docs.txt'
       - 'JOS/tools/mermaid-puppeteer.json'
       - '.github/workflows/docs.yml'
@@ -68,6 +72,9 @@ jobs:
 
       - name: Test the Mermaid extractor
         run: .venv-docs/bin/python -m unittest discover -s JOS/tools -p 'test_check_mermaid.py' -v
+
+      - name: Test the Radio GPIO HIL evidence validator
+        run: cd JOS && python3 -m unittest discover -s tools -p 'test_radio_gpio_hil.py' -v
 
       - name: Validate every Mermaid fence
         run: .venv-docs/bin/python JOS/tools/check_mermaid.py

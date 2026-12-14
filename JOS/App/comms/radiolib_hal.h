@@ -15,17 +15,25 @@
  *
  * PIN MAPPING — JOS uses a SEPARATE COMMS board (LoRa1268F30 module) wired to the
  * OBC through a 20-pin connector. Signal names are from RED_SPF_V3 (pag 90/95).
- * OBC V2.0 netlist assignments (canonical defines in Core/Inc/main.h):
+ *
+ * LEGACY OBC V2.0 (April) ASSIGNMENT — superseded by the December 2026 design:
+ * the radio/deploy lines move to the Y- MCP23017 expander, RESET_RADIO is a
+ * separate expander output and DEPLOY_CONFIRM a separate expander input. The
+ * code below still implements this legacy map pending the expander integration;
+ * it is not authority for the December HIL plan. OBC V2.0 defines:
  *   CS_TTC    = PA4 (SPI1 NSS, adjacent to PA5/6/7)
  *   LoRa_Busy = PC4 (plain input, no EXTI)
  *   GPIO_INT  = PB0 / EXTI0, rising (SX1268 DIO1: TX_DONE/RX_DONE)
- *   LoRa_NRST = PB1, shared with DEPLOY_SENSE (SPF pag 95).
+ *   LoRa_NRST = PB1, shared with DEPLOY_SENSE in this legacy map.
  * PB6/PB7 are USART1_TX/RX and PD12/PD13 are I2C4_SCL/SDA per the netlist,
  * so the radio pins must stay off those lines.
  *
- * Special constraint (SPF pag 95): LoRa_NRST shares ONE OBC GPIO with DEPLOY_SENSE
- * (antenna deployment switch). The OBC must toggle that pin between input+pull-up
- * (read switch) and output (drive SX1268 reset). See configureResetPin()/releaseResetPin().
+ * LEGACY CONSTRAINT (not present in the December design): LoRa_NRST shares ONE
+ * OBC GPIO with DEPLOY_SENSE (antenna deployment switch, COMMS J3 pin 4). The
+ * OBC toggles that pin between input+pull-up (read switch) and output (drive
+ * SX1268 reset). See configureResetPin()/releaseResetPin(). In the December
+ * design NRESET is driven only by RESET_RADIO and DEPLOY_CONFIRM is read by
+ * the expander (BRIDGEMINUS-REQ-006, YMINUS-REQ-019).
  */
 
 #include "main.h"            /* stm32l4xx_hal.h, hspi1, GPIO defs        */

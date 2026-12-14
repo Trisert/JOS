@@ -333,7 +333,10 @@ long STM32Hal::pulseIn(uint32_t pin, uint32_t state, RadioLibTime_t timeout)
 }
 
 /* ----------------- Multiplexed reset/deploy pin ---------------- */
-/* SPF pag 95: LoRa_NRST shares one OBC GPIO with DEPLOY_SENSE.     */
+/* LEGACY OBC V2.0 (April): SPF pag 95 merges two nets and says LoRa_NRST
+ * shares one OBC GPIO with DEPLOY_SENSE. The December design keeps NRESET on
+ * RESET_RADIO and DEPLOY_CONFIRM separate (no PB1 mux). This code path is
+ * retained for the legacy board only. */
 
 void STM32Hal::configureResetPin(void)
 {

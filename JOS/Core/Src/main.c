@@ -216,9 +216,10 @@ int main(void)
      promptly under the bounded boot-CRC policy. */
   boot_crc_apply_policy();
 
-  /* SPF 3.7.5.3.1 p.95 pins: PB1 mux to reset-idle, then enumerate the 4x
-     TMP1827 on PB2. temp_init() never fails the boot (no sensors on a
-     proto board just means no temperature data). */
+  /* LEGACY OBC V2.0 (April) pins: PB1 mux to reset-idle, then enumerate the
+     4x TMP1827 on PB2. The December design has no PB1 mux (RESET_RADIO and
+     DEPLOY_CONFIRM are separate Y- expander signals). temp_init() never fails
+     the boot (no sensors on a proto board just means no temperature data). */
   deploy_mux_init();
   (void)temp_init();
   lora_init();
@@ -751,6 +752,11 @@ static void MX_GPIO_Init(void)
 {
   GPIO_InitTypeDef GPIO_InitStruct = {0};
   /* USER CODE BEGIN MX_GPIO_Init_1 */
+  /* LEGACY OBC V2.0 (April) pins: PB1 is the DEPLOY_SENSE/LoRa_NRST mux
+     (idle HIGH = radio NOT in reset); PB2 is the TEMP 1-wire bus (idle
+     HIGH). The December design has no PB1 mux: RESET_RADIO is an expander
+     output and DEPLOY_CONFIRM an expander input. PB2 remains the TMP1827
+     1-wire bus, open-drain with pull-up. */
 
   /* USER CODE END MX_GPIO_Init_1 */
 

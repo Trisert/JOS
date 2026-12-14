@@ -1,0 +1,155 @@
+{
+  "schema_version": 3,
+  "issue": 54,
+  "operator": null,
+  "started_at": null,
+  "firmware": {
+    "commit": null,
+    "dirty": null,
+    "image_sha256": null
+  },
+  "hardware": {
+    "obc_board_revision": null,
+    "comms_board_revision": null,
+    "y_minus_board_revision": null,
+    "schematic_document": null,
+    "schematic_revision": null,
+    "comms_schematic_document": null,
+    "comms_schematic_revision": null,
+    "expander_schematic_document": null,
+    "expander_schematic_revision": null,
+    "expander_bit_map_document": null,
+    "obc_expander_address": null,
+    "obc_exp_int_pullup_document": null,
+    "obc_exp_int_exti_edge": null,
+    "j6_harness_document": null,
+    "j6_harness_revision": null,
+    "deploy_fixture_procedure": null,
+    "setup_description": null
+  },
+  "pin_map": {
+    "CS_TTC": {
+      "observed_net": null,
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": 14,
+      "j3_pin_note": null
+    },
+    "RESET_RADIO": {
+      "observed_net": null,
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": null,
+      "j3_pin_note": "April 2026 TELECOM schematic ties J3 pin 4 to a fused DEPLOY_SENSE/LoRa_NRST junction and leaves J3 pin 5 unconnected; December BRIDGEMINUS-REQ-006 requires LoRa NRESET driven only by RESET_RADIO, but no released COMMS schematic/ICD confirms the J3 pin."
+    },
+    "LORA_BUSY": {
+      "observed_net": null,
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": 13,
+      "j3_pin_note": null
+    },
+    "LORA_DIO1": {
+      "observed_net": null,
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": 15,
+      "j3_pin_note": null
+    },
+    "LORA_DIO3": {
+      "observed_net": null,
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": null,
+      "j3_pin_note": "April 2026 TELECOM schematic leaves the module DIO3 pin unconnected; December LORA_DIO3 is a Y- expander input (YMINUS-REQ-019); J3 pin pending the released ICD."
+    },
+    "DEPLOY_CONFIRM": {
+      "observed_net": null,
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": null,
+      "j3_pin_note": "April 2026 TELECOM schematic J3 pin 4 is the fused DEPLOY_SENSE/LoRa_NRST net; December DEPLOY_CONFIRM is a Y- expander input (YMINUS-REQ-019); J3 pin pending the released ICD."
+    },
+    "OBC_EXP_INT": {
+      "observed_net": null,
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": null,
+      "j3_pin_note": "MCU-side J6.13 only (OBC-REQ-022, YMINUS-REQ-067); not routed on J3."
+    }
+  },
+  "cases": [
+    {
+      "id": "pin_map",
+      "title": "Released-schematic, J3 and expander map confirmation",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "cold_boot",
+      "title": "Cold boot with expander default state",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "radio_init",
+      "title": "Radio initialization through the expander",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "tx",
+      "title": "TX CS/BUSY/DIO1 sequence and RF frame",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "rx_dio1",
+      "title": "RX DIO1 at the expander and OBC_EXP_INT to the MCU",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "radio_reset",
+      "title": "RESET_RADIO pulse and recovery",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "deploy_sampling",
+      "title": "DEPLOY_CONFIRM sampling in both passive fixture states",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "reset_deploy_interlock",
+      "title": "RESET_RADIO pulse cannot create a deployment indication",
+      "status": "NOT_RUN",
+      "observed": null,
+      "blocker": null,
+      "evidence": []
+    }
+  ],
+  "notes": "Preparation template only. No target HIL case has been executed."
+}

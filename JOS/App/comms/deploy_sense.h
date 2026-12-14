@@ -8,10 +8,21 @@
 
 /* deploy_sense — DEPLOY_SENSE / LoRa_NRST multiplexed GPIO (PB1).
  *
- * SPF v3 3.7.5.3.1 p.95: ONE OBC GPIO is shared between the antenna
- * deployment switch (DEPLOY_SENSE, COMMS connector pin 19) and the SX1268
- * reset (LoRa_NRST, COMMS connector pin 4). The two roles are mutually
- * exclusive in time:
+ * LEGACY OBC V2.0 (April) PATH. The December 2026 design has no PB1 mux:
+ * RESET_RADIO is a separate expander output (BRIDGEMINUS-REQ-006) and
+ * DEPLOY_CONFIRM is a separate expander input (YMINUS-REQ-019). This module
+ * remains compiled until the expander integration replaces it; it is not the
+ * target of the SFW-01.7 harness plan.
+ *
+ * Legacy SPF v3 3.7.5.3.1 p.95 table (which merges two nets) says ONE OBC
+ * GPIO is shared between the antenna deployment switch (DEPLOY_SENSE) and the
+ * SX1268 reset (LoRa_NRST). The April 2026 TELECOM schematic instead ties J3
+ * pin 4 to a fused DEPLOY_SENSE/LoRa_NRST junction (the DREP
+ * TTC_DREP_COMMSArchitecture_V01 Tab. 8 also lists DEPLOY_SENSELoRa_NRST on
+ * pin 4) and leaves J3 pin 5 unconnected. No released COMMS schematic/ICD
+ * confirms the J3 mapping; BRIDGEMINUS-REQ-006 drives NRESET only from
+ * RESET_RADIO. The December design has no mux at all. The two roles are
+ * mutually exclusive in time in this legacy code:
  *   - LoRa_NRST : output push-pull, idle HIGH (SX1268 reset is active-low).
  *   - DEPLOY_SENSE read: temporarily reconfigure PB1 as input + pull-up,
  *     sample, then IMMEDIATELY restore output HIGH so the line never floats
