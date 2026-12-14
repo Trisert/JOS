@@ -19,10 +19,18 @@ static uint8_t last_read_reg;
 static uint8_t first_read_reg;
 static int reads;
 static int writes;
+static uint8_t write_log_reg[16];
+static uint8_t write_log_value[16];
+static int write_log_count;
 
 static int fake_write(uint8_t addr, uint8_t reg, uint8_t value)
 {
     last_addr = addr;
+    if (write_log_count < 16) {
+        write_log_reg[write_log_count] = reg;
+        write_log_value[write_log_count] = value;
+    }
+    write_log_count++;
     writes++;
     if (reg == land_then_fail_reg) {
         regs[reg] = value;   /* the byte lands, the transfer still reports an error */
@@ -66,6 +74,7 @@ void setUp(void)
     first_read_reg = 0u;
     reads = 0;
     writes = 0;
+    write_log_count = 0;
     mcp23017_close();
     mcp23017_inject_ops(&fake_ops);
 }
@@ -617,4 +626,157 @@ void test_flight_backend_fails_closed_in_host_build(void)
     mcp23017_restore_flight_ops();
     TEST_ASSERT_EQUAL_INT(-1, mcp23017_init(ADDR));
     TEST_ASSERT_EQUAL_INT(-1, mcp23017_write_output(0xFFFFu));
+}
+
+
+/* --- open-drain emulation (YMINUS-REQ-018/020) ------------------------- */
+
+void test_open_drain_assert_drives_low_without_driving_high(void)
+{
+    init_ok();
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(MCP23017_INPUT_MASK));
+    writes = 0;
+    write_log_count = 0;
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_open_drain_set(2, 1));
+
+    /* Latch already 0: only the direction byte changes. */
+    TEST_ASSERT_EQUAL_INT(1, writes);
+    TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_IODIRA, write_log_reg[0]);
+    TEST_ASSERT_EQUAL_UINT8(0x7Bu, regs[MCP23017_REG_IODIRA]);
+    TEST_ASSERT_EQUAL_UINT8(0x00u, regs[MCP23017_REG_OLATA]);
+}
+
+void test_open_drain_assert_clears_stale_high_latch_before_enabling_output(void)
+{
+    init_ok();
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(MCP23017_INPUT_MASK));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_write_output(0x0004u)); /* pin 2 high while input */
+    writes = 0;
+    write_log_count = 0;
+
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_open_drain_set(2, 1));
+
+    /* Order matters: OLATA must be 0 before IODIR makes the pin an output,
+     * otherwise the expander would briefly drive the open-drain net high. */
+    TEST_ASSERT_EQUAL_INT(2, writes);
+    TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_OLATA, write_log_reg[0]);
+    TEST_ASSERT_EQUAL_UINT8(0x00u, write_log_value[0]);
+    TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_IODIRA, write_log_reg[1]);
+    TEST_ASSERT_EQUAL_UINT8(0x7Bu, write_log_value[1]);
+}
+
+void test_open_drain_release_rewrites_only_the_selected_port_direction(void)
+{
+    init_ok();
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(0x0000u)); /* all outputs */
+    writes = 0;
+    write_log_count = 0;
+
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_open_drain_set(3, 0));
+
+    TEST_ASSERT_EQUAL_INT(1, writes);
+    TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_IODIRA, write_log_reg[0]);
+    TEST_ASSERT_EQUAL_UINT8(0x08u, regs[MCP23017_REG_IODIRA]);
+    /* Port B and every other port-A bit keep their direction. */
+    TEST_ASSERT_EQUAL_UINT8(0x00u, regs[MCP23017_REG_IODIRB]);
+}
+
+void test_open_drain_release_clears_stale_latch_while_still_input(void)
+{
+    init_ok();
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(MCP23017_INPUT_MASK));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_write_output(0x0100u)); /* pin 8 high while input */
+    writes = 0;
+    write_log_count = 0;
+
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_open_drain_set(8, 0));
+
+    /* Already released: only the stale latch is cleared, no IODIR write. */
+    TEST_ASSERT_EQUAL_INT(1, writes);
+    TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_OLATB, write_log_reg[0]);
+    TEST_ASSERT_EQUAL_UINT8(0x00u, regs[MCP23017_REG_OLATB]);
+    TEST_ASSERT_EQUAL_UINT8(0x7Fu, regs[MCP23017_REG_IODIRB]);
+}
+
+void test_open_drain_refuses_io7_on_both_ports(void)
+{
+    init_ok();
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_open_drain_set(7, 1));
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_open_drain_set(15, 1));
+    TEST_ASSERT_EQUAL_INT(0, writes);
+}
+
+void test_open_drain_refuses_before_init_and_with_unknown_caches(void)
+{
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_open_drain_set(0, 1));
+
+    init_ok();
+    fail_write_reg = MCP23017_REG_OLATA;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_write_output(0u));
+    fail_write_reg = 0xFFu;
+    writes = 0;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_open_drain_set(0, 1));
+    TEST_ASSERT_EQUAL_INT(0, writes);
+
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_init(ADDR));
+    fail_write_reg = MCP23017_REG_IODIRA;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_direction(0x0000u));
+    fail_write_reg = 0xFFu;
+    writes = 0;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_open_drain_set(0, 1));
+    TEST_ASSERT_EQUAL_INT(0, writes);
+}
+
+void test_open_drain_assert_failure_never_enables_the_output(void)
+{
+    init_ok();
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(MCP23017_INPUT_MASK));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_write_output(0x0001u)); /* pin 0 latch high */
+    writes = 0;
+    fail_write_reg = MCP23017_REG_OLATA;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_open_drain_set(0, 1));
+
+    /* The failing OLAT write may have landed or not, but IODIR was not
+     * touched: the pin is still an input, so it cannot drive high. */
+    TEST_ASSERT_EQUAL_UINT8(0x7Fu, regs[MCP23017_REG_IODIRA]);
+    TEST_ASSERT_EQUAL_INT(1, writes); /* only the failed OLATA attempt */
+    fail_write_reg = 0xFFu;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_open_drain_set(0, 1)); /* latch unknown */
+}
+
+void test_open_drain_direction_failure_invalidates_direction(void)
+{
+    init_ok();
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(MCP23017_INPUT_MASK));
+    fail_write_reg = MCP23017_REG_IODIRA;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_open_drain_set(0, 1));
+    fail_write_reg = 0xFFu;
+
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_open_drain_set(0, 1));
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_pin(1, 1));
+
+    /* A full known-state recovery restores operation. */
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_init(ADDR));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_open_drain_set(0, 1));
+}
+
+
+void test_open_drain_release_from_output_high_never_pulses_low(void)
+{
+    init_ok();
+    /* Pin 0 is an output driving high (the unsafe state an external caller
+     * could leave behind). Release must make it an input BEFORE clearing the
+     * latch, so the line is never pulled low on the way out. */
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(0x7F7Eu));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_write_output(0x0001u));
+    writes = 0;
+    write_log_count = 0;
+
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_open_drain_set(0, 0));
+
+    TEST_ASSERT_EQUAL_INT(2, writes);
+    TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_IODIRA, write_log_reg[0]);
+    TEST_ASSERT_EQUAL_UINT8(0x7Fu, write_log_value[0]);
+    TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_OLATA, write_log_reg[1]);
+    TEST_ASSERT_EQUAL_UINT8(0x00u, write_log_value[1]);
 }

@@ -305,6 +305,77 @@ int mcp23017_set_pin(int pin, int high)
     return 0;
 }
 
+int mcp23017_open_drain_set(int pin, int asserted)
+{
+    uint16_t pin_mask;
+    uint8_t bit;
+    uint8_t dir;
+    uint8_t latch;
+    uint8_t dir_reg;
+    uint8_t latch_reg;
+
+    if ((pin < 0) || (pin >= (int)MCP23017_PIN_COUNT) || !configured()) {
+        return -1;
+    }
+    /* Releasing an IO7 pin would require IODIR=1, which this driver forbids
+     * (see the IO7 guard in set_direction/read_input). */
+    if ((pin & 7) == 7) {
+        return -1;
+    }
+    if (!s_latch_valid || !s_direction_valid) {
+        return -1;
+    }
+
+    pin_mask = (uint16_t)(1u << pin);
+    bit = (uint8_t)(1u << (pin & 7));
+    dir_reg = (pin < 8) ? MCP23017_REG_IODIRA : MCP23017_REG_IODIRB;
+    latch_reg = (pin < 8) ? MCP23017_REG_OLATA : MCP23017_REG_OLATB;
+    dir = (uint8_t)(s_direction >> ((pin < 8) ? 0 : 8));
+    latch = (uint8_t)(s_latch >> ((pin < 8) ? 0 : 8));
+
+    /* An open-drain output may only sink: never let a stale high latch reach
+     * the pin. On assert, clear the latch while the pin is still an input,
+     * then change IODIR. On release, change IODIR to input first (releasing
+     * the line), then clear any stale latch — clearing it first would briefly
+     * drive the line low and assert an active-low reset/CS. */
+    if (asserted) {
+        if ((latch & bit) != 0u) {
+            if (g_ops->write(s_addr, latch_reg, (uint8_t)(latch & (uint8_t)~bit)) != 0) {
+                s_latch_valid = 0;  /* the byte may have landed */
+                return -1;
+            }
+            s_latch = (uint16_t)(s_latch & ~pin_mask);
+        }
+        if ((dir & bit) == 0u) {
+            return 0;  /* already an output driving the cleared latch (low) */
+        }
+        dir = (uint8_t)(dir & (uint8_t)~bit);
+        if (g_ops->write(s_addr, dir_reg, dir) != 0) {
+            s_direction_valid = 0;  /* one port may have changed */
+            return -1;
+        }
+        s_direction = (uint16_t)(s_direction & ~pin_mask);
+        return 0;
+    }
+
+    if ((dir & bit) == 0u) {
+        dir = (uint8_t)(dir | bit);
+        if (g_ops->write(s_addr, dir_reg, dir) != 0) {
+            s_direction_valid = 0;
+            return -1;
+        }
+        s_direction = (uint16_t)(s_direction | pin_mask);
+    }
+    if ((latch & bit) != 0u) {
+        if (g_ops->write(s_addr, latch_reg, (uint8_t)(latch & (uint8_t)~bit)) != 0) {
+            s_latch_valid = 0;  /* the pin is already released; latch unknown */
+            return -1;
+        }
+        s_latch = (uint16_t)(s_latch & ~pin_mask);
+    }
+    return 0;
+}
+
 int mcp23017_get_pin(int pin, int *high)
 {
     uint8_t reg;

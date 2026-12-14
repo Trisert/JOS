@@ -110,6 +110,25 @@ int mcp23017_set_pin(int pin, int high);
  * output latch, not an external input sample). */
 int mcp23017_get_pin(int pin, int *high);
 
+/* Open-drain emulation for a line that must only sink current (NRST_EPS,
+ * NRST_AOCS, CS_CLOUD per YMINUS-REQ-018/020). The MCP23017 has push-pull
+ * outputs, so the line is driven low as an output with OLAT=0 and released by
+ * returning the pin to input (Hi-Z); the external pull-up then defines high.
+ *
+ * asserted != 0: clear OLAT for the pin first, then make it an output. The
+ *                 order prevents a one-byte window in which a stale high
+ *                 latch reaches the net.
+ * asserted == 0: make the pin an input first (release the line), then clear
+ *                 any stale high latch. Clearing the latch first would briefly
+ *                 drive the line low and assert an active-low reset/CS.
+ *
+ * IODIR is per port: the call rewrites exactly one port's IODIR byte and
+ * preserves the other seven bits. Refuses GPA7/GPB7 (release would require
+ * them to be inputs, which this driver forbids), unconfigured or unknown
+ * direction/latch, and any bus failure invalidates the affected cache.
+ * The caller still owns the pin-to-signal mapping (ICD decision). */
+int mcp23017_open_drain_set(int pin, int asserted);
+
 #ifdef HOST_UNIT_TEST
 /* Replace the I2C4 HAL backend with a scripted bus model. */
 void mcp23017_inject_ops(const mcp23017_bus_ops_t *ops);
