@@ -759,3 +759,24 @@ void test_open_drain_direction_failure_invalidates_direction(void)
     TEST_ASSERT_EQUAL_INT(0, mcp23017_init(ADDR));
     TEST_ASSERT_EQUAL_INT(0, mcp23017_open_drain_set(0, 1));
 }
+
+
+void test_open_drain_release_from_output_high_never_pulses_low(void)
+{
+    init_ok();
+    /* Pin 0 is an output driving high (the unsafe state an external caller
+     * could leave behind). Release must make it an input BEFORE clearing the
+     * latch, so the line is never pulled low on the way out. */
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(0x7F7Eu));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_write_output(0x0001u));
+    writes = 0;
+    write_log_count = 0;
+
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_open_drain_set(0, 0));
+
+    TEST_ASSERT_EQUAL_INT(2, writes);
+    TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_IODIRA, write_log_reg[0]);
+    TEST_ASSERT_EQUAL_UINT8(0x7Fu, write_log_value[0]);
+    TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_OLATA, write_log_reg[1]);
+    TEST_ASSERT_EQUAL_UINT8(0x00u, write_log_value[1]);
+}

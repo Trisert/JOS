@@ -118,7 +118,9 @@ int mcp23017_get_pin(int pin, int *high);
  * asserted != 0: clear OLAT for the pin first, then make it an output. The
  *                 order prevents a one-byte window in which a stale high
  *                 latch reaches the net.
- * asserted == 0: clear any stale high latch, then make the pin an input.
+ * asserted == 0: make the pin an input first (release the line), then clear
+ *                 any stale high latch. Clearing the latch first would briefly
+ *                 drive the line low and assert an active-low reset/CS.
  *
  * IODIR is per port: the call rewrites exactly one port's IODIR byte and
  * preserves the other seven bits. Refuses GPA7/GPB7 (release would require

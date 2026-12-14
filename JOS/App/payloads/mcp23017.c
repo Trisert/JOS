@@ -334,16 +334,18 @@ int mcp23017_open_drain_set(int pin, int asserted)
     latch = (uint8_t)(s_latch >> ((pin < 8) ? 0 : 8));
 
     /* An open-drain output may only sink: never let a stale high latch reach
-     * the pin. Clear it while the pin is still an input, then change IODIR. */
-    if ((latch & bit) != 0u) {
-        if (g_ops->write(s_addr, latch_reg, (uint8_t)(latch & (uint8_t)~bit)) != 0) {
-            s_latch_valid = 0;  /* the byte may have landed */
-            return -1;
-        }
-        s_latch = (uint16_t)(s_latch & ~pin_mask);
-    }
-
+     * the pin. On assert, clear the latch while the pin is still an input,
+     * then change IODIR. On release, change IODIR to input first (releasing
+     * the line), then clear any stale latch — clearing it first would briefly
+     * drive the line low and assert an active-low reset/CS. */
     if (asserted) {
+        if ((latch & bit) != 0u) {
+            if (g_ops->write(s_addr, latch_reg, (uint8_t)(latch & (uint8_t)~bit)) != 0) {
+                s_latch_valid = 0;  /* the byte may have landed */
+                return -1;
+            }
+            s_latch = (uint16_t)(s_latch & ~pin_mask);
+        }
         if ((dir & bit) == 0u) {
             return 0;  /* already an output driving the cleared latch (low) */
         }
@@ -356,15 +358,21 @@ int mcp23017_open_drain_set(int pin, int asserted)
         return 0;
     }
 
-    if ((dir & bit) != 0u) {
-        return 0;  /* already an input: released, external pull-up defines high */
+    if ((dir & bit) == 0u) {
+        dir = (uint8_t)(dir | bit);
+        if (g_ops->write(s_addr, dir_reg, dir) != 0) {
+            s_direction_valid = 0;
+            return -1;
+        }
+        s_direction = (uint16_t)(s_direction | pin_mask);
     }
-    dir = (uint8_t)(dir | bit);
-    if (g_ops->write(s_addr, dir_reg, dir) != 0) {
-        s_direction_valid = 0;
-        return -1;
+    if ((latch & bit) != 0u) {
+        if (g_ops->write(s_addr, latch_reg, (uint8_t)(latch & (uint8_t)~bit)) != 0) {
+            s_latch_valid = 0;  /* the pin is already released; latch unknown */
+            return -1;
+        }
+        s_latch = (uint16_t)(s_latch & ~pin_mask);
     }
-    s_direction = (uint16_t)(s_direction | pin_mask);
     return 0;
 }
 
