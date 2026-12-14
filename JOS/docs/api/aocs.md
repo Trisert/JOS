@@ -20,7 +20,7 @@ The SPF's subsystem interface table is explicit about the split:
 |---|---|---|
 | OBC | STM32L496VGT3, 4 Mbit FRAM, 4x TMP1827 | — |
 | **AOCS** | **STM32L496VGT3, 2x IMU+MAG, magnetorquers** | **Subsystem SPI (slave)** |
-| EPS / PDU | STM32L496VGT3, MP2650, BQ76905, LTC4368 | Subsystem SPI (slave) |
+| EPS / PDU | STM32L496VGT3 (SPF V3 Table 3.9 – EPS Overview / ELE_DREP "EPS board specifications"; contested — SPF V3 Table 1.10 – Subsystems State Table / Table 2.2 – Operability Table / §3.6.4 OBSW Design Description and SPF V00 Table 2.8 – Subsystem states per operational mode / Table 3.2 – Operability of the service types and SW_DREP §2.1 Multi-processor architecture / §3.2 Interrupt-driven communication / §3.6 Battery management integration / §11.5 bms.h – battery management interface say STM32L1; see issue #94), MP2650, BQ76905 (contested — SPF V3 Table 3.9 – EPS Overview / Table 3.13 – Batteries characteristics and ELE_DREP "EPS board specifications" / "I2C for on-board peripherals" say BQ76905 on the EPS/PDU board; SPF V3 Table 2.3 – Operational Database `T_BATTERY_SOC`, SPF V00 Table 3.3 – Operational Database and SW_DREP §3.6 Battery management integration / §11.5 bms.h – battery management interface say BQ27441, while Schede.xlsx `CELLHOLDER-REQ-004/012` place the BQ76905 monitor on the Cell Holder; see issue #94), LTC4368 | Subsystem SPI (slave) |
 
 So: the satellite carries a **separate AOCS board with its own STM32L496VGT3**.
 B-dot and the nadir-pointing EKF execute *there*. On the subsystem SPI the
