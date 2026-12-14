@@ -12,6 +12,18 @@ Semtech SX1268 on SPI1.
 | SF / BW / CR | 10 / 125 kHz / 4/8 |
 | Data rate | 610 b/s |
 | Max packet | 64 B |
+| Output power | 22 dBm (driver setting; low-power link-budget scenario) |
+| TCXO | none (`0.0f` in the driver) |
+
+### Configuration alignment
+
+The driver's 22 dBm setting matches the link-budget scenario where the EPS
+limits transmission to +22 dBm. The link budget's full-power target is
+**+30 dBm** (`RED_LINK-ARPT_V0.5`, 2026-11-12), and the December status update
+names a **LoRa1262F30-433TCXO** QM module while the driver configures no TCXO.
+The frequency/BW/SF/CR are aligned; the power, module identity and TCXO setting
+need TT&C confirmation. See `docs/dev/radio-link-alignment.md` for the
+parameter-by-parameter comparison. No driver change is made from this note.
 
 ## API
 
