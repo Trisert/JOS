@@ -18,18 +18,35 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 CASES = (
-    ("pin_map", "Released-schematic and GPIO map confirmation"),
-    ("cold_boot", "Cold boot"),
-    ("radio_init", "Radio initialization"),
-    ("tx", "TX GPIO/BUSY/DIO1 sequence"),
-    ("rx_dio1", "RX and DIO1 interrupt"),
-    ("radio_reset", "Radio reset pulse and recovery"),
-    ("deploy_sampling", "DEPLOY_SENSE sampling in both safe fixture states"),
-    ("reset_deploy_interlock", "NRST pulse cannot create a deployment indication"),
+    ("pin_map", "Released-schematic, J3 and expander map confirmation"),
+    ("cold_boot", "Cold boot with expander default state"),
+    ("radio_init", "Radio initialization through the expander"),
+    ("tx", "TX CS/BUSY/DIO1 sequence and RF frame"),
+    ("rx_dio1", "RX DIO1 at the expander and OBC_EXP_INT to the MCU"),
+    ("radio_reset", "RESET_RADIO pulse and recovery"),
+    ("deploy_sampling", "DEPLOY_CONFIRM sampling in both passive fixture states"),
+    ("reset_deploy_interlock", "RESET_RADIO pulse cannot create a deployment indication"),
 )
-PINS = ("CS_TTC", "LoRa_Busy", "GPIO_INT", "LoRa_NRST")
+# Signals whose OBC-side carrier is the MCP23017 expander on Y-, plus the one
+# MCU interrupt line. DIO1/DIO3/BUSY are expander inputs, not MCU GPIOs.
+SIGNALS = (
+    "CS_TTC",
+    "RESET_RADIO",
+    "LORA_BUSY",
+    "LORA_DIO1",
+    "LORA_DIO3",
+    "DEPLOY_CONFIRM",
+    "OBC_EXP_INT",
+)
+# COMMS J3 pins that carry a signal also observable on the expander/MCU side.
+J3_PINS = {
+    "CS_TTC": 14,
+    "RESET_RADIO": 5,
+    "LORA_BUSY": 13,
+    "LORA_DIO1": 15,
+}
 STATUSES = {"NOT_RUN", "PASS", "FAIL", "BLOCKED"}
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -50,13 +67,25 @@ def template() -> dict[str, Any]:
             "schematic_revision": None,
             "comms_schematic_document": None,
             "comms_schematic_revision": None,
+            "expander_schematic_document": None,
+            "expander_schematic_revision": None,
+            "expander_bit_map_document": None,
+            "obc_expander_address": None,
+            "obc_exp_int_pullup_document": None,
             "j6_harness_document": None,
             "j6_harness_revision": None,
             "deploy_fixture_procedure": None,
             "setup_description": None,
         },
         "pin_map": {
-            pin: {"observed_net": None, "schematic_reference": None} for pin in PINS
+            signal: {
+                "observed_net": None,
+                "schematic_reference": None,
+                "carrier": None,
+                "port_pin": None,
+                "j3_pin": J3_PINS.get(signal),
+            }
+            for signal in SIGNALS
         },
         "cases": [
             {
@@ -69,7 +98,7 @@ def template() -> dict[str, Any]:
             }
             for case_id, title in CASES
         ],
-        "notes": None,
+        "notes": "Preparation template only. No target HIL case has been executed.",
     }
 
 
@@ -134,10 +163,16 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
     if document.get("started_at") is not None and not _valid_timestamp(document["started_at"]):
         errors.append("started_at must be an ISO-8601 timestamp with a timezone")
 
-    for pin in PINS:
-        entry = pin_map.get(pin)
+    for signal in SIGNALS:
+        entry = pin_map.get(signal)
         if not isinstance(entry, dict):
-            errors.append(f"pin_map.{pin} must be an object")
+            errors.append(f"pin_map.{signal} must be an object")
+            continue
+        j3_pin = entry.get("j3_pin")
+        if j3_pin is not None and (
+            not isinstance(j3_pin, int) or isinstance(j3_pin, bool) or not 1 <= j3_pin <= 20
+        ):
+            errors.append(f"pin_map.{signal}.j3_pin must be an integer 1..20 or null")
 
     cases = document.get("cases")
     if not isinstance(cases, list):
@@ -229,6 +264,11 @@ def completion_errors(document: dict[str, Any]) -> list[str]:
         "schematic_revision",
         "comms_schematic_document",
         "comms_schematic_revision",
+        "expander_schematic_document",
+        "expander_schematic_revision",
+        "expander_bit_map_document",
+        "obc_expander_address",
+        "obc_exp_int_pullup_document",
         "j6_harness_document",
         "j6_harness_revision",
         "deploy_fixture_procedure",
@@ -238,11 +278,17 @@ def completion_errors(document: dict[str, Any]) -> list[str]:
 
     pin_map_value = document.get("pin_map")
     pin_map: dict[str, Any] = pin_map_value if isinstance(pin_map_value, dict) else {}
-    for pin in PINS:
-        entry_value = pin_map.get(pin)
+    for signal in SIGNALS:
+        entry_value = pin_map.get(signal)
         entry: dict[str, Any] = entry_value if isinstance(entry_value, dict) else {}
-        _required_text(errors, entry, "observed_net", f"pin_map.{pin}")
-        _required_text(errors, entry, "schematic_reference", f"pin_map.{pin}")
+        _required_text(errors, entry, "observed_net", f"pin_map.{signal}")
+        _required_text(errors, entry, "schematic_reference", f"pin_map.{signal}")
+        _required_text(errors, entry, "carrier", f"pin_map.{signal}")
+        _required_text(errors, entry, "port_pin", f"pin_map.{signal}")
+        if signal in J3_PINS:
+            j3_pin = entry.get("j3_pin")
+            if not isinstance(j3_pin, int) or isinstance(j3_pin, bool) or not 1 <= j3_pin <= 20:
+                errors.append(f"pin_map.{signal}.j3_pin is required for completion")
 
     cases_value = document.get("cases")
     cases: list[Any] = cases_value if isinstance(cases_value, list) else []

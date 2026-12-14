@@ -37,15 +37,23 @@ class RadioGPIOEvidenceTest(unittest.TestCase):
             "schematic_revision": "synthetic OBC rev",
             "comms_schematic_document": "synthetic COMMS schematic",
             "comms_schematic_revision": "synthetic COMMS rev",
-            "j6_harness_document": "synthetic J6 harness",
+            "expander_schematic_document": "synthetic expander schematic",
+            "expander_schematic_revision": "synthetic expander rev",
+            "expander_bit_map_document": "synthetic expander bit map",
+            "obc_expander_address": "0x20 (synthetic)",
+            "obc_exp_int_pullup_document": "synthetic INT pull-up note",
+            "j6_harness_document": "synthetic OBC J6 / COMMS J3 harness",
             "j6_harness_revision": "synthetic harness rev",
             "deploy_fixture_procedure": "synthetic passive fixture procedure",
             "setup_description": "validator fixture only; no hardware",
         }
-        for pin in hil.PINS:
-            document["pin_map"][pin] = {
+        for signal in hil.SIGNALS:
+            document["pin_map"][signal] = {
                 "observed_net": "synthetic net",
                 "schematic_reference": "synthetic ref",
+                "carrier": "synthetic carrier",
+                "port_pin": "synthetic port pin",
+                "j3_pin": hil.J3_PINS.get(signal),
             }
         for case in document["cases"]:
             case.update(
@@ -129,6 +137,20 @@ class RadioGPIOEvidenceTest(unittest.TestCase):
             self.assertTrue(any("comms_schematic_document" in error for error in errors))
             self.assertTrue(any("j6_harness_document" in error for error in errors))
             self.assertTrue(any("deploy_fixture_procedure" in error for error in errors))
+
+    def test_j3_pin_outside_connector_is_rejected(self) -> None:
+        self.document["pin_map"]["CS_TTC"]["j3_pin"] = 21
+        errors = hil.validate_document(self.document)
+        self.assertTrue(any("j3_pin" in error for error in errors))
+
+    def test_completion_requires_expander_identity_and_bit_map(self) -> None:
+        self.document["hardware"]["obc_expander_address"] = None
+        self.document["hardware"]["expander_bit_map_document"] = None
+        self.document["pin_map"]["DEPLOY_CONFIRM"]["port_pin"] = None
+        errors = hil.completion_errors(self.document)
+        self.assertTrue(any("obc_expander_address" in error for error in errors))
+        self.assertTrue(any("expander_bit_map_document" in error for error in errors))
+        self.assertTrue(any("DEPLOY_CONFIRM.port_pin" in error for error in errors))
 
     def test_cli_distinguishes_valid_template_from_complete(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

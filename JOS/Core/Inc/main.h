@@ -65,9 +65,13 @@ extern I2C_HandleTypeDef hi2c4;  /* I2C_EXT: MCP23017 CS expander (PD12/PD13) */
 
 /* USER CODE BEGIN Private defines */
 
-/* OBC V2.0 netlist assignments (SPF v3 3.7.5.3.1 p.95):
+/* OBC V2.0 (April) legacy netlist assignments (SPF v3 3.7.5.3.1 p.95):
  *   TEMP_GPIO_IN  = 4x TMP1827 SDQ on ONE 1-wire bus -> PB2 (pin 37)
  *   DEPLOY_SENSE / LoRa_NRST multiplexed on ONE GPIO -> PB1
+ * The December 2026 design supersedes the mux: DEPLOY_CONFIRM and RESET_RADIO
+ * are separate Y- expander signals, and DIO1 is an expander input. These
+ * defines remain because the legacy code path is still compiled; they are not
+ * authority for the December HIL plan (see docs/qual/radio-gpio-hil.md).
  * PB4 is NJTRST (excluded), PA4 is FRAM CS, NRST is the MCU hardware reset
  * (not a GPIO — do not touch). */
 #define TEMP_1WIRE_GPIO_Port   GPIOB

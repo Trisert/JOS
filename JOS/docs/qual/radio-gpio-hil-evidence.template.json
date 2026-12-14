@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "issue": 54,
   "operator": null,
   "started_at": null,
@@ -15,6 +15,11 @@
     "schematic_revision": null,
     "comms_schematic_document": null,
     "comms_schematic_revision": null,
+    "expander_schematic_document": null,
+    "expander_schematic_revision": null,
+    "expander_bit_map_document": null,
+    "obc_expander_address": null,
+    "obc_exp_int_pullup_document": null,
     "j6_harness_document": null,
     "j6_harness_revision": null,
     "deploy_fixture_procedure": null,
@@ -23,25 +28,58 @@
   "pin_map": {
     "CS_TTC": {
       "observed_net": null,
-      "schematic_reference": null
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": 14
     },
-    "LoRa_Busy": {
+    "RESET_RADIO": {
       "observed_net": null,
-      "schematic_reference": null
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": 5
     },
-    "GPIO_INT": {
+    "LORA_BUSY": {
       "observed_net": null,
-      "schematic_reference": null
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": 13
     },
-    "LoRa_NRST": {
+    "LORA_DIO1": {
       "observed_net": null,
-      "schematic_reference": null
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": 15
+    },
+    "LORA_DIO3": {
+      "observed_net": null,
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": null
+    },
+    "DEPLOY_CONFIRM": {
+      "observed_net": null,
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": null
+    },
+    "OBC_EXP_INT": {
+      "observed_net": null,
+      "schematic_reference": null,
+      "carrier": null,
+      "port_pin": null,
+      "j3_pin": null
     }
   },
   "cases": [
     {
       "id": "pin_map",
-      "title": "Released-schematic and GPIO map confirmation",
+      "title": "Released-schematic, J3 and expander map confirmation",
       "status": "NOT_RUN",
       "observed": null,
       "blocker": null,
@@ -49,7 +87,7 @@
     },
     {
       "id": "cold_boot",
-      "title": "Cold boot",
+      "title": "Cold boot with expander default state",
       "status": "NOT_RUN",
       "observed": null,
       "blocker": null,
@@ -57,7 +95,7 @@
     },
     {
       "id": "radio_init",
-      "title": "Radio initialization",
+      "title": "Radio initialization through the expander",
       "status": "NOT_RUN",
       "observed": null,
       "blocker": null,
@@ -65,7 +103,7 @@
     },
     {
       "id": "tx",
-      "title": "TX GPIO/BUSY/DIO1 sequence",
+      "title": "TX CS/BUSY/DIO1 sequence and RF frame",
       "status": "NOT_RUN",
       "observed": null,
       "blocker": null,
@@ -73,7 +111,7 @@
     },
     {
       "id": "rx_dio1",
-      "title": "RX and DIO1 interrupt",
+      "title": "RX DIO1 at the expander and OBC_EXP_INT to the MCU",
       "status": "NOT_RUN",
       "observed": null,
       "blocker": null,
@@ -81,7 +119,7 @@
     },
     {
       "id": "radio_reset",
-      "title": "Radio reset pulse and recovery",
+      "title": "RESET_RADIO pulse and recovery",
       "status": "NOT_RUN",
       "observed": null,
       "blocker": null,
@@ -89,7 +127,7 @@
     },
     {
       "id": "deploy_sampling",
-      "title": "DEPLOY_SENSE sampling in both safe fixture states",
+      "title": "DEPLOY_CONFIRM sampling in both passive fixture states",
       "status": "NOT_RUN",
       "observed": null,
       "blocker": null,
@@ -97,7 +135,7 @@
     },
     {
       "id": "reset_deploy_interlock",
-      "title": "NRST pulse cannot create a deployment indication",
+      "title": "RESET_RADIO pulse cannot create a deployment indication",
       "status": "NOT_RUN",
       "observed": null,
       "blocker": null,
