@@ -22,6 +22,49 @@ Current reduction, actual sleep/wake behavior and watchdog coexistence still
 require target HIL; none is claimed here. Stop remains blocked on wake source,
 timebase, watchdog and DMA-quiescence decisions.
 
+## 0. Stop/Standby verdict and the V0 position (2026-12-14 review)
+
+The 2026-12-14 document review adds three independent hardware/requirement
+limits that were not quantified in the original T20 report. **Stop and Standby
+are not implementable on the current OBC design**; any one of the three is
+sufficient to block them.
+
+| Limit | Documented fact | Consequence for Stop/Standby |
+|---|---|---|
+| External watchdog STWD100 | `OBC-REQ-052` (`Schede.xlsx`, 2026-12-12): reset within **2.24 s worst case** (1.6 s typical, 1.12 s minimum); firmware must toggle WDI faster than 1.12 s. The kick is produced by the 500 ms monitor task (`App/obsw/watchdog.c`). | In Stop the core and the kick task do not run, so no WDI edge is produced. A Stop window longer than the minimum tWD resets the MCU through STWD100. Stop would need a hardware/keeper path for WDI, which does not exist. |
+| EPS SPI keep-alive | `EPS-REQ-069` / `EPS-REQ-070` (`Schede.xlsx`): the EPS resets the OBC when no SPI transaction has been received for **60 s**, and repeats the reset every 60 s without limit. | A Stop longer than 60 s guarantees an EPS-driven OBC reset. Any Stop design must either bound the window below 60 s and wake to send SPI, or negotiate a different EPS policy. |
+| No LSE / RTC / LPTIM wake timer | `OBC-REQ-017`: on-board time from the **internal oscillator, no external crystal**; the OBC BOM has no 32.768 kHz crystal, the RTC is not clocked in this build (`HAL_RTC_MODULE_ENABLED` off), and `JOS.ioc` has no LPTIM instance. The only wake source today is EXTI (legacy DIO1; December design `OBC_EXP_INT`). | Stop stops the core clocks; without an RTC/LPTIM wake timer there is no periodic wake for the beacon, the watchdog kick, the EPS SPI keep-alive or the timebase. A radio/expander interrupt alone cannot provide a deterministic schedule. |
+
+**V0 position: Sleep-only.** The shallow main-regulator Sleep/WFI already
+implemented in SFW-01.8 is the only power mode compatible with the current
+board and requirement set. It keeps both 1 kHz ticks, so the watchdog task,
+the EPS SPI keep-alive and the timebase continue to run; it needs no new
+hardware and no unapproved requirement interpretation. This is a **V0
+engineering position, not a claim that Sleep meets the operational power
+target**: no current saving has been measured, and the specification does not
+give a current budget or a required mode.
+
+The remaining SYS/ELE questions are tracked in issue #97. For V0 the relevant
+ones are:
+
+1. Does "controllers in low-power mode" (s3 READY) bind the OBC MCU, the
+   payload/subsystem controllers, or both?
+2. What watchdog policy is required in low power? Is the STWD100 allowed to
+   reset the OBC during a sleep window, or must a hardware kick path be added?
+3. Is a periodic wake timer (RTC/LPTIM) a required OBC change, or is
+   interrupt-only wake acceptable for V0?
+4. How must the HAL/FreeRTOS timebase behave across any deeper mode?
+5. Does the EPS 60 s SPI keep-alive permit a Stop window shorter than 60 s, or
+   does EPS require the OBC to remain in Run/Sleep and keep transacting?
+6. Is Sleep-only an acceptable V0 answer, or is a measured current target a
+   requirement before the design freeze?
+7. The §3.6 numbering clash between the two SPF copies remains open.
+
+No Stop/Standby code, wake timer or watchdog change is made by this note. The
+three limits above are requirements/hardware facts; the conclusion that they
+block Stop/Standby is a documented engineering inference, to be confirmed by
+SYS/ELE in #97 before any deeper mode is designed.
+
 Line numbers for the SharePoint corpus refer to the extracted `.txt` files in
 the local working copy (`sp_findings/spf_v3/`, produced by the 2026-09-12
 document recovery — see row 42 of `TASKS.md`); that corpus is **not in this
