@@ -471,7 +471,9 @@ void test_set_direction_refuses_outputs_while_latch_is_unknown(void)
     TEST_ASSERT_EQUAL_UINT8(0x7Fu, regs[MCP23017_REG_IODIRA]);
     TEST_ASSERT_EQUAL_UINT8(0x7Fu, regs[MCP23017_REG_IODIRB]);
 
-    /* Keeping every pin an input enables no output and remains safe. */
+    /* Every IODIR write is refused while the latch is unknown, even one that
+     * would not add an input-capable output; a full write_output() is the
+     * recovery path. */
     TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_direction(MCP23017_INPUT_MASK));
     TEST_ASSERT_EQUAL_INT(0, writes);
 

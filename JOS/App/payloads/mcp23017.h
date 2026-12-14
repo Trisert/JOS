@@ -40,7 +40,9 @@
 /* BANK=1 moves IOCON to 0x05/0x15 (MCP23017 datasheet, register map).
  * Reading 0x05 is a read-only way to tell the two maps apart: it is IOCON
  * with BANK=1, and GPINTENB (zero at power-on) with BANK=0. Reading 0x0A
- * cannot distinguish them because it is OLATA in bank 1. */
+ * cannot distinguish them because it is OLATA in bank 1. A bank-0 device
+ * with GPINTENB.7=1 aliases the same value, so it is refused too: a
+ * deliberate fail-closed false refusal, recorded in docs/api/mcp23017.md. */
 #define MCP23017_REG_IOCON_BANK1 0x05u
 
 #define MCP23017_PIN_COUNT 16u

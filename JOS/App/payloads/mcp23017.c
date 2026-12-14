@@ -119,7 +119,9 @@ int mcp23017_init(unsigned int addr)
     /* Bank 1 moves every register; this driver implements bank 0 only.
      * IOCON sits at 0x05 in bank 1, while 0x0A is OLATA there and cannot
      * reveal the bank bit. 0x05 is GPINTENB in bank 0 and is zero at
-     * power-on, so a set BANK bit there means a bank-1 device. */
+     * power-on, so a set bit 7 there is read as bank-1 IOCON.BANK. A bank-0
+     * device with GPINTENB.7=1 aliases that value and is refused as well:
+     * the probe is fail-closed, not proof of the layout. */
     if (g_ops->read((uint8_t)addr, MCP23017_REG_IOCON_BANK1, &iocon) != 0) {
         return -1;
     }
