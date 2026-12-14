@@ -8,10 +8,56 @@ Semtech SX1268 on SPI1.
 | Parameter | Value |
 |-----------|-------|
 | Modulation | LoRa (CSS) |
-| Frequency | 436 MHz (TBC) |
+| Frequency | 436 MHz (TBC); 433 MHz printed in SPF V3 Table 3.9 and ELE_DREP (see alignment below) |
 | SF / BW / CR | 10 / 125 kHz / 4/8 |
 | Data rate | 610 b/s |
 | Max packet | 64 B |
+| Output power | 22 dBm (driver chip-level setting; within RadioLib -9..22 dBm; also printed as SPF V3 Table 3.28 LNA input; see alignment below) |
+| TCXO control | `0.0f` in the driver: no TCXO control/DIO3 voltage configured (does not prove the module has no TCXO; `radiolib_driver.cpp:12` says `tcxoVoltage=0.0f (no TCXO control configured)`) |
+
+### Configuration alignment
+
+Source for the link budget: `TTC_ANL_LinkDataBudget_V01` (dated 06.04.2026,
+header Version V01; change record lists V0.1 20.09.2024, V0.2 30.09.2024,
+V0.3 24.11.2024, V0.4 12.04.2025, V0.5 22.12.2025 and V1 11.04.2026
+"Updated template" — `LINK_ARPT_V05.txt` lines 22–49). SPF V3 line 2987 cites
+an older `RED_LINK-ARPT_2025-04-12_V0.4` identifier
+(`RED_LINK-ARPT_2025-04-12_V0.4TTC_ANR_LinkDataBudget_V01`) — recorded as a
+source discrepancy.
+
+The power readings differ and are recorded side by side: driver 22 dBm; SPF V3
+Table 3.28 LNA input +22 dBm and LNA output +32 / +30 / +30 dBm (three columns,
+as printed); ELE_DREP Max TX power +30 dBm; link budget +30 dBm full power and
++22 dBm in the EPS-limited scenario; SPF V3 Table X and TTC_DREP Tab. 4 list
+**31.6 dBm** as the LoRa1268F30 module operating power (`TASKS.md:58` records
+"Power 22 vs 31.6 dBm"). 22 dBm is within RadioLib's chip-level range
+(`SX1268.cpp:110-115`; `SX1262.cpp:109-114`) and is also printed as SPF V3
+Table 3.28 LNA input, while the document set contains conflicting module/PA/LNA
+output readings; none is selected.
+
+RadioLib `checkOutputPower` is a chip-level -9..22 dBm limit, so +30 dBm and
+31.6 dBm cannot be set through a RadioLib `begin()`/`setOutputPower()` argument.
+How the module-level output is set (internal PA/LNA, fixed, or control pin) is
+not documented in the available sources: TTC_DREP (06.04.2026) Table 5 lines
+251–324 and SPF V3 (06.06.2026) Table X pin table lines 2739–2799 list no PA
+control pin (DIO3 not listed; all other pins unconnected), and the
+referenced module datasheet `TTC_DSH_LoRa126XF30_V2.4` (`LINK_ARPT_V05.txt`
+line 78; `TTC_DREP.txt` lines 67, 231) is not in the corpus. TT&C must supply
+the datasheet/schematic; no PA control scheme is prescribed or claimed required.
+
+CR 4/8 is aligned with the link budget, but `TASKS.md` records the open
+upstream decision "CR 4/8 JOS vs 4/5 upstream TT&C", so it is pending TT&C
+confirmation. The 03.12.2026 status update names a **LoRa1262F30-433TCXO** QM
+module (`StatusUpdate.txt` line 279); the driver passes `tcxoVoltage = 0.0f`,
+which means no TCXO control/DIO3 voltage is configured (`radiolib_driver.cpp:12,107`;
+`SX1268.h:41-44`; `SX126x.cpp:1380-1384`) and does not prove the module has no
+TCXO. Frequency is 436 MHz in the driver, link budget, SPF V3 Table 3.28 and
+SW_DREP ("436 MHz (TBC)"), but SPF V3 Table 3.9 and ELE_DREP print 433 MHz —
+conflicting readings. Bandwidth/SF are aligned; frequency, CR, power, module
+identity and TCXO setting need TT&C confirmation. See
+`docs/dev/radio-link-alignment.md` for the parameter-by-parameter comparison.
+No driver behaviour or configuration change is made from this note; the only
+code edit is the comment-only wording clarification at `radiolib_driver.cpp:12`.
 
 ## API
 

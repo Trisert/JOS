@@ -9,7 +9,7 @@
  *
  * LoRa params match SPF v3 Table 3.28 + RedPill-T: 436 MHz, BW125, SF10, CR4/8
  * (RadioLib cr=8 is the direct denominator: SX1268.h:36, codingRate reg=cr-4),
- * sync 0x12, 22 dBm, preamble 8, no TCXO, DCDC regulator.
+ * sync 0x12, 22 dBm, preamble 8, tcxoVoltage=0.0f (no TCXO control configured), DCDC regulator.
  *
  * TX is ASYNC (startTransmit completes on DIO1 TX_DONE). lora_tx() fires and
  * returns; callers that send multiple chunks MUST lora_tx_wait_done() between
