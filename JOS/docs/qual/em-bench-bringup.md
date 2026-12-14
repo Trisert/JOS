@@ -307,8 +307,8 @@ downstream step. No step in this document is claimed executed.
      chip selects (`CS_BUS_EPS`, `CS_BUS_AOCS`, `CS_BUS_LORA`, `CS_CAM`,
      `CS_FLASH_CAM`) high, `RESET_RADIO` high, `EN_BURN` low; for the
      open-drain-emulated `CS_CLOUD`, `NRST_EPS` and `NRST_AOCS` clear the latch
-     bit to 0 (the released/Hi-Z state — high comes only from the external
-     pull-up, the driver never drives them high). `write_output()` is two I2C
+     bit to 0 while the pin is still an input (released/Hi-Z — high comes only
+     from the external pull-up, the driver never drives them high). `write_output()` is two I2C
      byte writes, not an atomic 16-pin update (a transient mixed old/new state
      is possible), so watch for any transient low on CS/reset or high on
      `EN_BURN` between the two bytes.
