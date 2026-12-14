@@ -15,9 +15,10 @@ matrix.
 
 Issue #54 may be considered for closure only after every case in the evidence
 record is `PASS`, the exact clean firmware commit and flashed-image digest are
-recorded, OBC/COMMS/Y− board revisions are recorded, and the referenced
-artifacts have been reviewed. Any `FAIL`, `BLOCKED` or `NOT_RUN` case prevents
-completion. A discrepancy is a finding, not something to edit out of the log.
+recorded, OBC/COMMS/Y− board revisions and the `OBC_EXP_INT` MCU EXTI edge are
+recorded, and the referenced artifacts have been reviewed. Any `FAIL`, `BLOCKED`
+or `NOT_RUN` case prevents completion. A discrepancy is a finding, not something
+to edit out of the log.
 
 ## 2. Design authority — what the 2026-12-14 review established
 
@@ -34,8 +35,8 @@ is not defined by it.
 | 1 | GND | ground | — |
 | 2 | +VBAT | supply | — |
 | 3 | DEPLOY_CMD | deploy command | deploy circuit J1/Q4 |
-| 4 | DEPLOY_SENSE | deploy-sense line | separate net from pin 5 |
-| 5 | LoRa_NRST | module reset | SX1268 NRESET, active low |
+| 4 | DEPLOY_SENSE / LoRa_NRST | deploy-sense + module reset | **fused net** (J3.4 junction; April schematic; `TTC_DREP` Tab. 8 line 401) |
+| 5 | — | not connected | unconnected stub |
 | 6 | — | not connected | — |
 | 7 | SPI_CLK | SPI clock | module SCK |
 | 8 | SPI_MISO | SPI MISO | module MISO |
@@ -49,18 +50,35 @@ is not defined by it.
 | 19 | TEMP_IN | temperature | **not DEPLOY_SENSE** |
 | 20 | GND | ground | — |
 
-The module is a LoRa126XF30 / SX1268 in this April schematic: pin 5 NRESET,
-pin 6 BUSY, pin 7 NSS, pin 13 DIO1, pin 14 DIO3 unconnected, pin 1 VCC = 5 V,
-pin 16 ANT → J2. The December status update names a different QM module
-(LoRa1262F30-433TCXO); that change is tracked separately and does not change
-the J3 pin functions under test here.
+The DREP and the April schematic agree on pin 4:
+`TTC_DREP_COMMSArchitecture_V01` Tab. 8 (corpus extract line 401) lists
+`DEPLOY_SENSELoRa_NRST` on pin 4, and J3 pin 4 goes to a junction tying
+`DEPLOY_SENSE` and `LoRa_NRST` into **one fused net**. J3 pin 5 is an
+**unconnected stub**, not a second reset net.
+
+The December requirement `BRIDGEMINUS-REQ-006` requires the LoRa module NRESET
+to be driven only by `RESET_RADIO`, but no released COMMS schematic/ICD exists.
+The J3 mapping is therefore **NOT confirmed** until the released ICD; the April
+schematic is not a released document (`Rev` field empty) and no J3 pin may be
+assumed for `LoRa_NRST` or `DEPLOY_CONFIRM` from it.
+
+The module is a LoRa126XF30 / SX1268 in this April schematic: module pin 5
+NRESET, module pin 6 BUSY, module pin 7 NSS, module pin 13 DIO1, module pin 14
+DIO3 unconnected, module pin 1 VCC = 5 V, module pin 16 ANT → J2. The December
+status update names a different QM module (LoRa1262F30-433TCXO); that change is
+tracked separately and does not change the J3 pin functions under test here.
 
 Two errors in the older documentation are now explained and must not be used
 as harness authority:
 
-- `TTC_DREP_COMMSArchitecture_V01` and SPF V3 §3.7.5.3 put
-  `DEPLOY_SENSELoRa_NRST` on pin 4 and omit pin 5. The copper keeps
-  **DEPLOY_SENSE = pin 4** and **LoRa_NRST = pin 5** as separate nets.
+- `TTC_DREP_COMMSArchitecture_V01` Tab. 8 (corpus extract line 401) and SPF V3
+  §3.7.5.3 put `DEPLOY_SENSELoRa_NRST` on pin 4 and omit pin 5. The April 2026
+  TELECOM schematic confirms J3 pin 4 goes to a junction tying `DEPLOY_SENSE`
+  and `LoRa_NRST` (one fused net) and leaves J3 pin 5 as an unconnected stub;
+  it does not support separate pin-4/pin-5 nets. The December requirement
+  `BRIDGEMINUS-REQ-006` requires NRESET driven only by `RESET_RADIO`, but no
+  released COMMS schematic/ICD exists, so the J3 mapping remains **NOT
+  confirmed** until the released ICD.
 - The DREP describes the deploy connector's "Comm" and "Norm Open" pins with
   swapped descriptions. The schematic contact is **Norm Open**: closed when
   stowed, open when deployed.
@@ -90,8 +108,9 @@ state). These are requirement-level facts, not a released schematic:
 Consequences for the harness:
 
 1. `CS_TTC`, `RESET_RADIO`, `LORA_BUSY`, `LORA_DIO1`, `LORA_DIO3` and
-   `DEPLOY_CONFIRM` are probed at the **Y− expander pins and at J3**, not at
-   STM32 pins. `DIO1` is an expander input; it is not an MCU pin.
+   `DEPLOY_CONFIRM` are probed at the **Y− expander pins** (and at J3 where the
+   released COMMS schematic/ICD confirms the J3 pin), not at STM32 pins. `DIO1`
+   is an expander input; it is not an MCU pin.
 2. `OBC_EXP_INT` (J6.13) is the **only** radio/deploy interrupt reaching the
    MCU. The expander INT output is open-drain; the pull-up and the MCU EXTI
    edge are not specified by the Y− requirements and must be confirmed in the
@@ -111,7 +130,7 @@ Consequences for the harness:
 
 | Previous statement | Corrected statement |
 |---|---|
-| `DEPLOY_SENSE` is COMMS connector pin 19 | **Pin 4**. Pin 19 is `TEMP_IN`. |
+| `DEPLOY_SENSE` is COMMS connector pin 19 | **J3 pin 4** in the April schematic, a fused `DEPLOY_SENSE`/`LoRa_NRST` junction (`TTC_DREP_COMMSArchitecture_V01` Tab. 8, extract line 401, lists `DEPLOY_SENSELoRa_NRST` on pin 4); J3 pin 5 is unconnected; J3 mapping pending released ICD. Pin 19 is `TEMP_IN`. |
 | `LoRa_NRST` shares PB1 with `DEPLOY_SENSE` | **No PB1 mux** in the December design. `NRESET` is driven only by `RESET_RADIO`; `DEPLOY_CONFIRM` is a separate expander input. |
 | DIO1 is `PB0/EXTI0` on the MCU | DIO1 is an **expander input** (`LORA_DIO1`). The MCU sees only `OBC_EXP_INT` (J6.13). |
 | Four MCU GPIOs are the test points | Six expander signals plus the single MCU interrupt are the test points; J3 is the COMMS-side observation point. |
@@ -153,13 +172,16 @@ energize a thermal-knife/deploy actuator for this GPIO procedure.
    and the mating connector for J3. The April TELECOM schematic alone has an
    empty revision field and no mating connector.
 4. **Released COMMS schematic** (or a revision-controlled harness drawing)
-   that confirms the J3 table in §2.1 and the direction of every signal.
+   that confirms the J3 table in §2.1, including the J3 pin for `RESET_RADIO`,
+   `DEPLOY_CONFIRM` and `LORA_DIO3`, and the direction of every signal.
 5. Representative OBC, COMMS and Y− hardware, their board revisions, and an
    ELE-approved passive deployment fixture/procedure defining the expected
    electrical state in both physical positions.
 6. A debug/flash probe, target console/debugger, and a logic analyzer with
-   enough simultaneous channels for J3 SPI (CLK/MOSI/MISO), CS_TTC,
-   LoRa_NRST, LoRa_BUSY, DIO1, DEPLOY_SENSE, OBC_EXP_INT and I2C SCL/SDA.
+   enough simultaneous channels for J3 SPI (CLK/MOSI/MISO), CS_TTC, LORA_BUSY,
+   DIO1, the J3 deploy-sense/NRESET pin(s) fixed by the released ICD (the April
+   schematic fuses DEPLOY_SENSE and LoRa_NRST on J3 pin 4), OBC_EXP_INT and I2C
+   SCL/SDA.
 7. A known-good RF peer or exerciser for the TX/RX cases. RF performance
    qualification is outside this GPIO procedure.
 8. The exact clean firmware image, source commit and SHA-256.
@@ -178,22 +200,34 @@ Current availability:
 ## 4. Run identification and evidence handling
 
 Before powering the target, record in a copy of
-`radio-gpio-hil-evidence.template.json`:
+`radio-gpio-hil-evidence.template.json` (schema version 3):
 
 - operator and timezone-qualified start time;
 - clean 40-character source commit, `dirty=false`, and SHA-256 of the exact
   flashed BIN/HEX image;
-- OBC/COMMS/Y− revisions, OBC/COMMS/expander schematic documents and
-  revisions, expander bit-map document, expander I2C address, `OBC_EXP_INT`
-  pull-up document, harness document and revision;
-- observed net, carrier, port/pin and J3 pin for every signal in `pin_map`.
+- OBC/COMMS/Y− board revisions (`obc_board_revision`,
+  `comms_board_revision`, `y_minus_board_revision`), the `OBC_EXP_INT` MCU
+  EXTI edge (`obc_exp_int_exti_edge`), OBC/COMMS/expander schematic documents
+  and revisions, expander bit-map document, expander I2C address,
+  `OBC_EXP_INT` pull-up document, harness document and revision;
+- observed net, `carrier`, port/pin, `j3_pin` and `j3_pin_note` for every
+  signal in `pin_map`. Allowed `carrier` values are `expander` for every signal
+  except `OBC_EXP_INT`, which must be `MCU` (null only in the unfilled
+  template). The confirmed pins `CS_TTC=14`, `LORA_BUSY=13`, `LORA_DIO1=15`
+  must match exactly and no non-null `j3_pin` may repeat. A null `j3_pin`
+  requires a non-empty `j3_pin_note` explaining why it is pending (e.g. ICD);
+  `RESET_RADIO` and `DEPLOY_CONFIRM` must carry concrete unique `j3_pin` values
+  for completion.
 
 Each `PASS` or `FAIL` needs the observed result and at least one original
 artifact: raw logic-analyzer capture, console/debugger log, frame/payload log,
 or photograph of the setup/revision markings. Each artifact entry needs a
-relative path, SHA-256, timezone-qualified capture time and description. Keep
-original captures; a screenshot without the underlying capture is secondary
-evidence, not a replacement. Do not record expected values as observations.
+**relative** path (absolute paths are rejected even when they point inside the
+run root; `..` escapes are rejected), SHA-256, timezone-qualified capture time
+and description. Keep original captures; a screenshot without the underlying
+capture is secondary evidence, not a replacement. Do not record expected values
+as observations. Case ids must be strings and each of the eight case ids must
+appear exactly once; unknown pins, keys or entry fields are rejected.
 
 Example commands, run from `JOS/`:
 
@@ -217,9 +251,12 @@ python3 tools/radio_gpio_hil.py render /path/to/run/evidence.json \
 ```
 
 `check` without `--require-complete` validates syntax only and prints
-`qualification NOT COMPLETE` where applicable. `--require-complete` returns 2
-for an otherwise valid but unfinished run and 1 for invalid data/artifacts.
-The tool has no hardware interface and cannot set a case to `PASS`.
+`qualification NOT COMPLETE` where applicable. `--require-complete` requires
+`--evidence-root`; using it without an evidence root exits 1 so completion can
+never pass without artifact verification. With `--evidence-root`,
+`--require-complete` returns 2 for an otherwise valid but unfinished run and 1
+for invalid data/artifacts. The tool has no hardware interface and cannot set a
+case to `PASS`.
 
 ## 5. Test matrix
 
@@ -231,10 +268,15 @@ a new run with new identities; do not combine artifacts across revisions.
 
 1. Compare the released OBC schematic, the Y− expander schematic and the
    released COMMS/J3 drawing with the driver, `main.h`, `JOS.ioc` and the ICD.
-2. Record the observed net, carrier (expander/MCU/J3), port/pin and J3 pin for
-   every signal in §2.1/§2.2.
-3. Confirm the `OBC_EXP_INT` pull-up and the MCU EXTI edge, and the expander
-   I2C address straps A0–A2.
+2. Record the observed net, carrier (`expander`, or `MCU` only for
+   `OBC_EXP_INT`), port/pin, J3 pin and `j3_pin_note` (mandatory when the J3 pin
+   is null) for every signal in §2.1/§2.2. Confirm `CS_TTC=14`, `LORA_BUSY=13`
+   and `LORA_DIO1=15`; set `RESET_RADIO` and `DEPLOY_CONFIRM` to the J3 pins
+   fixed by the released COMMS schematic/ICD. The April schematic has J3 pin 4
+   fused `DEPLOY_SENSE`/`LoRa_NRST` and J3 pin 5 unconnected; no pin-5
+   assumption remains.
+3. Confirm the Y− board revision, the `OBC_EXP_INT` pull-up and MCU EXTI edge,
+   and the expander I2C address straps A0–A2.
 4. Resolve the deployment polarity with ELE and record the expected state for
    both fixture positions.
 
@@ -242,7 +284,7 @@ Pass only when every mapping and the expander/INT electrical configuration
 are confirmed from released sources, with any discrepancy logged. If a
 released source differs, mark the case failed and track the required
 `.ioc`/driver change separately. **Current result: NOT_RUN** — the December
-OBC and Y− schematics and the ICD are absent.
+OBC and Y− schematics and the released COMMS schematic/ICD are absent.
 
 ### RG-02 — `cold_boot`
 
@@ -296,9 +338,13 @@ MCU-side DIO1 probe is not a valid substitute.
 ### RG-06 — `radio_reset`
 
 1. While deployment status is being recorded, invoke the existing radio
-   reset/init path and capture J3 pin 5 (`LoRa_NRST`) at suitable resolution.
-2. Measure the active-low interval at J3. The current legacy code states a
-   200 us pulse and cites the SX1268 requirement as greater than 100 us
+   reset/init path and capture the J3 pin fixed by the released COMMS
+   schematic/ICD for `NRESET` at suitable resolution. The April 2026 schematic
+   ties `LoRa_NRST` to J3 pin 4 (fused with `DEPLOY_SENSE`) and leaves J3 pin 5
+   unconnected; do not assume either as the reset observation point until the
+   released ICD confirms the pin.
+2. Measure the active-low interval at the J3 reset pin. The current legacy code
+   states a 200 us pulse and cites the SX1268 requirement as greater than 100 us
    (`App/comms/deploy_sense.h`, `radiolib_hal.cpp`). Confirm the applicable
    released datasheet limit before judging the measurement.
 3. Verify release HIGH, successful subsequent radio initialization, and a
@@ -306,12 +352,17 @@ MCU-side DIO1 probe is not a valid substitute.
 
 Pass only when the measured pulse meets the released device requirement, the
 line returns to the intended non-reset state, and radio operation recovers.
+**Current result: NOT_RUN/BLOCKED** — no released COMMS schematic/ICD confirms
+the J3 `NRESET` pin.
 
 ### RG-07 — `deploy_sampling`
 
 1. Keep the radio idle as required by the legacy ownership rule.
 2. With ELE's passive fixture in physical state A, sample `DEPLOY_CONFIRM`
-   through the expander input path and record the J3 pin 4 level.
+   through the expander input path and record the level at the J3 deploy-sense
+   pin fixed by the released ICD (April schematic J3 pin 4 is the fused
+   `DEPLOY_SENSE`/`LoRa_NRST` net; J3 pin 5 is unconnected; mapping pending the
+   released ICD).
 3. Repeat for physical state B.
 4. Apply the ELE-confirmed polarity from RG-01. Until then, treat
    stowed=LOW/deployed=HIGH as an **inference** and do not fail a sample on it.
@@ -332,8 +383,9 @@ unchanged.
 
 Pass only when deployment state and handling are unchanged by reset in both
 fixture states and the subsequent readings remain correct. This case exists
-because `RESET_RADIO` and `NRESET` are separate nets in the December design;
-it must also demonstrate that no residual PB1-style sharing exists.
+because `RESET_RADIO` drives `NRESET`, and `BRIDGEMINUS-REQ-006` requires no
+other signal on that net in the December design; it must also demonstrate that
+no residual PB1-style sharing exists.
 
 ## 6. Review checklist
 
@@ -343,7 +395,7 @@ it must also demonstrate that no residual PB1-style sharing exists.
 - [ ] Released COMMS/J3 schematic or revision-controlled harness drawing recorded; the April schematic has an empty Rev and is not sufficient alone.
 - [ ] ICD covering J6/J11 and the OBC↔COMMS harness recorded.
 - [ ] Expander I2C address, `OBC_EXP_INT` pull-up and MCU EXTI edge recorded.
-- [ ] J3 pin 4 = DEPLOY_SENSE and pin 5 = LoRa_NRST confirmed; no pin-19 assumption remains.
+- [ ] released COMMS schematic/ICD confirms J3 mapping; April schematic has pin 4 fused DEPLOY_SENSE/LoRa_NRST and pin 5 unconnected; no pin-5 assumption remains.
 - [ ] No PB1 reset/deploy mux and no MCU DIO1 pin assumed.
 - [ ] Deployment polarity resolved by ELE, with both fixture states named.
 - [ ] RG-01 through RG-08 each have an explicit operator result.
@@ -357,7 +409,10 @@ it must also demonstrate that no residual PB1-style sharing exists.
   in the corpus; the design is requirement-level only until the 28–29/12
   design freeze and ICD.
 - The only COMMS-side drawing is the April TELECOM schematic with an empty
-  `Rev` field; the mating connector and harness are not defined.
+  `Rev` field; the mating connector/harness are not defined, and the J3 pin
+  mapping for `RESET_RADIO`, `DEPLOY_CONFIRM` and `LORA_DIO3` is unconfirmed
+  until the released COMMS schematic/ICD. The April schematic ties J3 pin 4 to
+  a fused `DEPLOY_SENSE`/`LoRa_NRST` junction and leaves J3 pin 5 unconnected.
 - `OBC_EXP_INT` is an open-drain expander output; its pull-up and the MCU EXTI
   configuration are not specified in the Y− requirements.
 - The OBC V2.0 April gerber cannot define the radio/deploy path: it exposes

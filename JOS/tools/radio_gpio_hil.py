@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 CASES = (
     ("pin_map", "Released-schematic, J3 and expander map confirmation"),
     ("cold_boot", "Cold boot with expander default state"),
@@ -40,16 +40,55 @@ SIGNALS = (
     "DEPLOY_CONFIRM",
     "OBC_EXP_INT",
 )
-# COMMS J3 pins that carry a signal also observable on the expander/MCU side.
+# COMMS J3 pins confirmed from released/visible evidence. RESET_RADIO and
+# DEPLOY_CONFIRM are required for completion but remain pending the released
+# COMMS schematic/ICD; the April 2026 schematic ties J3.4 to a fused
+# DEPLOY_SENSE/LoRa_NRST junction and leaves J3.5 unconnected.
 J3_PINS = {
     "CS_TTC": 14,
-    "RESET_RADIO": 5,
     "LORA_BUSY": 13,
     "LORA_DIO1": 15,
 }
+J3_PINS_REQUIRED_FOR_COMPLETION = frozenset(J3_PINS) | {"RESET_RADIO", "DEPLOY_CONFIRM"}
+J3_PIN_NOTES = {
+    "RESET_RADIO": (
+        "April 2026 TELECOM schematic ties J3 pin 4 to a fused "
+        "DEPLOY_SENSE/LoRa_NRST junction and leaves J3 pin 5 unconnected; "
+        "December BRIDGEMINUS-REQ-006 requires LoRa NRESET driven only by "
+        "RESET_RADIO, but no released COMMS schematic/ICD confirms the J3 pin."
+    ),
+    "DEPLOY_CONFIRM": (
+        "April 2026 TELECOM schematic J3 pin 4 is the fused "
+        "DEPLOY_SENSE/LoRa_NRST net; December DEPLOY_CONFIRM is a Y- expander "
+        "input (YMINUS-REQ-019); J3 pin pending the released ICD."
+    ),
+    "LORA_DIO3": (
+        "April 2026 TELECOM schematic leaves the module DIO3 pin unconnected; "
+        "December LORA_DIO3 is a Y- expander input (YMINUS-REQ-019); J3 pin "
+        "pending the released ICD."
+    ),
+    "OBC_EXP_INT": (
+        "MCU-side J6.13 only (OBC-REQ-022, YMINUS-REQ-067); not routed on J3."
+    ),
+}
+PIN_MAP_FIELDS = frozenset(
+    {
+        "observed_net",
+        "schematic_reference",
+        "carrier",
+        "port_pin",
+        "j3_pin",
+        "j3_pin_note",
+    }
+)
 STATUSES = {"NOT_RUN", "PASS", "FAIL", "BLOCKED"}
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _expected_carrier(signal: str) -> str:
+    """Return the only allowed carrier for a signal."""
+    return "MCU" if signal == "OBC_EXP_INT" else "expander"
 
 
 def template() -> dict[str, Any]:
@@ -63,6 +102,7 @@ def template() -> dict[str, Any]:
         "hardware": {
             "obc_board_revision": None,
             "comms_board_revision": None,
+            "y_minus_board_revision": None,
             "schematic_document": None,
             "schematic_revision": None,
             "comms_schematic_document": None,
@@ -72,6 +112,7 @@ def template() -> dict[str, Any]:
             "expander_bit_map_document": None,
             "obc_expander_address": None,
             "obc_exp_int_pullup_document": None,
+            "obc_exp_int_exti_edge": None,
             "j6_harness_document": None,
             "j6_harness_revision": None,
             "deploy_fixture_procedure": None,
@@ -84,6 +125,7 @@ def template() -> dict[str, Any]:
                 "carrier": None,
                 "port_pin": None,
                 "j3_pin": J3_PINS.get(signal),
+                "j3_pin_note": J3_PIN_NOTES.get(signal),
             }
             for signal in SIGNALS
         },
@@ -147,10 +189,11 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
     if not isinstance(hardware, dict):
         errors.append("hardware must be an object")
         hardware = {}
-    pin_map = document.get("pin_map")
-    if not isinstance(pin_map, dict):
+    pin_map_value = document.get("pin_map")
+    pin_map_is_object = isinstance(pin_map_value, dict)
+    if not pin_map_is_object:
         errors.append("pin_map must be an object")
-        pin_map = {}
+    pin_map = pin_map_value if pin_map_is_object else {}
 
     for key in ("commit", "image_sha256"):
         value = firmware.get(key)
@@ -163,28 +206,83 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
     if document.get("started_at") is not None and not _valid_timestamp(document["started_at"]):
         errors.append("started_at must be an ISO-8601 timestamp with a timezone")
 
+    if pin_map_is_object:
+        for signal in SIGNALS:
+            if signal not in pin_map:
+                errors.append(f"pin_map is missing signal {signal!r}")
+        for key in pin_map:
+            if key not in SIGNALS:
+                errors.append(f"pin_map has unknown signal key {key!r}")
+
+    seen_j3_pins: dict[int, str] = {}
     for signal in SIGNALS:
+        if signal not in pin_map:
+            continue
         entry = pin_map.get(signal)
         if not isinstance(entry, dict):
             errors.append(f"pin_map.{signal} must be an object")
             continue
+        for key in entry:
+            if key not in PIN_MAP_FIELDS:
+                errors.append(f"pin_map.{signal} has unknown field {key!r}")
+        expected_carrier = _expected_carrier(signal)
+        carrier = entry.get("carrier")
+        if carrier is not None and carrier != expected_carrier:
+            errors.append(f"pin_map.{signal}.carrier must be {expected_carrier!r} or null")
+        if "j3_pin" not in entry:
+            errors.append(f"pin_map.{signal}.j3_pin must be an integer 1..20 or null")
         j3_pin = entry.get("j3_pin")
         if j3_pin is not None and (
             not isinstance(j3_pin, int) or isinstance(j3_pin, bool) or not 1 <= j3_pin <= 20
         ):
             errors.append(f"pin_map.{signal}.j3_pin must be an integer 1..20 or null")
+        elif j3_pin is not None:
+            expected_pin = J3_PINS.get(signal)
+            if expected_pin is not None and j3_pin != expected_pin:
+                errors.append(
+                    f"pin_map.{signal}.j3_pin must be {expected_pin} (confirmed J3 pin)"
+                )
+            if j3_pin in seen_j3_pins:
+                errors.append(
+                    f"pin_map.{signal}.j3_pin {j3_pin} duplicates "
+                    f"pin_map.{seen_j3_pins[j3_pin]}.j3_pin"
+                )
+            else:
+                seen_j3_pins[j3_pin] = signal
+        if j3_pin is None:
+            if not _is_nonempty(entry.get("j3_pin_note")):
+                errors.append(
+                    f"pin_map.{signal}.j3_pin_note is required when j3_pin is null"
+                )
+        else:
+            note = entry.get("j3_pin_note")
+            if note is not None and not _is_nonempty(note):
+                errors.append(
+                    f"pin_map.{signal}.j3_pin_note must be a non-empty string or null"
+                )
 
     cases = document.get("cases")
     if not isinstance(cases, list):
         return errors + ["cases must be an array"]
     expected_ids = [case_id for case_id, _ in CASES]
-    actual_ids = [case.get("id") if isinstance(case, dict) else None for case in cases]
+    actual_ids: list[str | None] = []
+    for index, case in enumerate(cases):
+        if not isinstance(case, dict):
+            actual_ids.append(None)
+            continue
+        case_id = case.get("id")
+        if not isinstance(case_id, str):
+            errors.append(f"cases[{index}].id must be a string")
+            actual_ids.append(None)
+            continue
+        actual_ids.append(case_id)
     counts = Counter(actual_ids)
     for case_id in expected_ids:
         if counts[case_id] != 1:
             errors.append(f"cases must contain exactly one {case_id!r} entry")
     for unknown in sorted(set(actual_ids) - set(expected_ids), key=str):
-        errors.append(f"unknown case id: {unknown!r}")
+        if unknown is not None:
+            errors.append(f"unknown case id: {unknown!r}")
 
     root = evidence_root.resolve() if evidence_root is not None else None
     for index, case in enumerate(cases):
@@ -220,21 +318,26 @@ def validate_document(document: Any, evidence_root: Path | None = None) -> list[
             if not _valid_timestamp(artifact.get("captured_at")):
                 errors.append(f"{artifact_path}.captured_at must include a timezone")
             relative = artifact.get("path")
-            if root is not None and _is_nonempty(relative):
-                candidate = (root / relative).resolve()
-                try:
-                    candidate.relative_to(root)
-                except ValueError:
-                    errors.append(f"{artifact_path}.path escapes the evidence root")
-                    continue
-                if not candidate.is_file():
-                    errors.append(f"{artifact_path}.path does not exist: {relative}")
-                elif isinstance(digest, str) and HEX64.fullmatch(digest):
-                    actual = _sha256(candidate)
-                    if actual != digest:
-                        errors.append(
-                            f"{artifact_path}.sha256 mismatch: expected {digest}, got {actual}"
-                        )
+            if _is_nonempty(relative):
+                if Path(relative).is_absolute():
+                    errors.append(
+                        f"{artifact_path}.path must be relative to the evidence root"
+                    )
+                elif root is not None:
+                    candidate = (root / relative).resolve()
+                    try:
+                        candidate.relative_to(root)
+                    except ValueError:
+                        errors.append(f"{artifact_path}.path escapes the evidence root")
+                        continue
+                    if not candidate.is_file():
+                        errors.append(f"{artifact_path}.path does not exist: {relative}")
+                    elif isinstance(digest, str) and HEX64.fullmatch(digest):
+                        actual = _sha256(candidate)
+                        if actual != digest:
+                            errors.append(
+                                f"{artifact_path}.sha256 mismatch: expected {digest}, got {actual}"
+                            )
     return errors
 
 
@@ -260,6 +363,7 @@ def completion_errors(document: dict[str, Any]) -> list[str]:
     for key in (
         "obc_board_revision",
         "comms_board_revision",
+        "y_minus_board_revision",
         "schematic_document",
         "schematic_revision",
         "comms_schematic_document",
@@ -269,6 +373,7 @@ def completion_errors(document: dict[str, Any]) -> list[str]:
         "expander_bit_map_document",
         "obc_expander_address",
         "obc_exp_int_pullup_document",
+        "obc_exp_int_exti_edge",
         "j6_harness_document",
         "j6_harness_revision",
         "deploy_fixture_procedure",
@@ -278,23 +383,50 @@ def completion_errors(document: dict[str, Any]) -> list[str]:
 
     pin_map_value = document.get("pin_map")
     pin_map: dict[str, Any] = pin_map_value if isinstance(pin_map_value, dict) else {}
+    seen_completion_pins: dict[int, str] = {}
     for signal in SIGNALS:
         entry_value = pin_map.get(signal)
         entry: dict[str, Any] = entry_value if isinstance(entry_value, dict) else {}
         _required_text(errors, entry, "observed_net", f"pin_map.{signal}")
         _required_text(errors, entry, "schematic_reference", f"pin_map.{signal}")
-        _required_text(errors, entry, "carrier", f"pin_map.{signal}")
         _required_text(errors, entry, "port_pin", f"pin_map.{signal}")
-        if signal in J3_PINS:
-            j3_pin = entry.get("j3_pin")
-            if not isinstance(j3_pin, int) or isinstance(j3_pin, bool) or not 1 <= j3_pin <= 20:
-                errors.append(f"pin_map.{signal}.j3_pin is required for completion")
+        expected_carrier = _expected_carrier(signal)
+        if entry.get("carrier") != expected_carrier:
+            errors.append(
+                f"pin_map.{signal}.carrier must be {expected_carrier!r} for completion"
+            )
+        j3_pin = entry.get("j3_pin")
+        valid_pin = (
+            isinstance(j3_pin, int)
+            and not isinstance(j3_pin, bool)
+            and 1 <= j3_pin <= 20
+        )
+        if signal in J3_PINS_REQUIRED_FOR_COMPLETION and not valid_pin:
+            errors.append(f"pin_map.{signal}.j3_pin is required for completion")
+        if valid_pin:
+            expected_pin = J3_PINS.get(signal)
+            if expected_pin is not None and j3_pin != expected_pin:
+                errors.append(
+                    f"pin_map.{signal}.j3_pin must be {expected_pin} for completion"
+                )
+            if j3_pin in seen_completion_pins:
+                errors.append(
+                    f"pin_map.{signal}.j3_pin {j3_pin} duplicates "
+                    f"pin_map.{seen_completion_pins[j3_pin]}.j3_pin"
+                )
+            else:
+                seen_completion_pins[j3_pin] = signal
+        if j3_pin is None and not _is_nonempty(entry.get("j3_pin_note")):
+            errors.append(
+                f"pin_map.{signal}.j3_pin_note is required when j3_pin is null"
+            )
 
     cases_value = document.get("cases")
     cases: list[Any] = cases_value if isinstance(cases_value, list) else []
-    by_id: dict[Any, dict[str, Any]] = {
-        case.get("id"): case for case in cases if isinstance(case, dict)
-    }
+    by_id: dict[str, dict[str, Any]] = {}
+    for case in cases:
+        if isinstance(case, dict) and isinstance(case.get("id"), str):
+            by_id[case["id"]] = case
     for case_id, _ in CASES:
         case = by_id.get(case_id)
         if not isinstance(case, dict) or case.get("status") != "PASS":
@@ -356,6 +488,12 @@ def _load(path: Path) -> Any:
 
 
 def _check(args: argparse.Namespace) -> int:
+    if args.require_complete and args.evidence_root is None:
+        print(
+            "--require-complete requires --evidence-root so artifacts are verified",
+            file=sys.stderr,
+        )
+        return 1
     try:
         document = _load(args.evidence)
     except (OSError, json.JSONDecodeError) as exc:
