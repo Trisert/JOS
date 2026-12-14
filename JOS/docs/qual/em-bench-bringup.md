@@ -4,11 +4,17 @@ Status: **preparation only; no bring-up executed.** No OBC EM, TELECOM or Y−
 board is present in this session; no bring-up step has been executed and no
 PASS, measurement or board revision is claimed. Preparation and host tests can
 start now, but target execution cannot start on board/harness arrival alone:
-P5–P7 additionally require released December OBC/Y− schematics (expander bit
-map, A0–A2 straps), a released COMMS schematic/ICD with the J3 pin map and a
-firmware image implementing the expander path; P8 requires the EPS ICD, EPS CS
-assignment/binding and an implemented `bms_poll()` transaction. **P5–P8 are
-BLOCKED** until those prerequisites exist.
+the April OBC V2.0 J6 does **not** expose `OBC_EXP_SCL`/`OBC_EXP_SDA`/
+`OBC_EXP_INT` and has **no expander**, so the April OBC V2.0 + April TELECOM
+combination cannot exercise P3–P7 through the December expander/flight path.
+P5–P7 additionally require December OBC/Y− hardware and released December
+OBC/Y− schematics (expander bit map, A0–A2 straps), a released COMMS
+schematic/ICD with the J3 pin map and a firmware image implementing the
+expander path — or a separate ELE-approved bench harness/procedure explicitly
+defined by ELE; P8 requires the EPS ICD, EPS CS assignment/binding and an
+implemented `bms_poll()` transaction. **P5–P8 are BLOCKED** until those
+prerequisites exist; if only April boards exist, P5–P7 are BLOCKED on this
+incompatibility.
 
 ## 1. Scope and authority
 
@@ -33,10 +39,11 @@ ICD before execution.
 
 | Item | Why it is needed | Current status | Blocking consequence |
 |---|---|---|---|
-| OBC EM (V2.0) | Board under test | **AWAITING DELIVERY** (03/12 status) | No power-on, no MCU boot, no software step |
+| OBC EM (V2.0) | Board under test (April V2.0 artwork; incompatible with the December expander path — see compatibility row) | **AWAITING DELIVERY** (03/12 status) | No power-on, no MCU boot, no software step |
 | TELECOM board | COMMS/radio side | Delivery not confirmed; QM "ON HOLD" | No radio init/TX/RX |
 | Y− / GPIO expander board | Drives CS/reset and reads BUSY/DIO1/DIO3/DEPLOY_CONFIRM in the December design | **Absent** | Radio control and deploy sensing cannot be exercised through the flight path |
-| Harness drawing + mating connectors | OBC J6 ↔ TELECOM J3 ↔ Y−; the V2.0 J6 does not expose the radio/deploy nets | **Absent** | A safe pin-to-pin harness cannot be built from the available documents |
+| December OBC/Y− hardware compatibility (`OBC-REQ-022`, `BRIDGEMINUS-REQ-016` / `YMINUS-REQ-056`) | April OBC V2.0 J6 does **not** expose `OBC_EXP_SCL`/`OBC_EXP_SDA`/`OBC_EXP_INT` and has **no expander**. December OBC J6 pinout is `OBC-REQ-022` (854-22-020): `OBC_EXP_SCL`/`SDA`/`INT` on 11–13, `SPI_BUS_MOSI`/`MISO`/`SCK` on 14–16, no chip select on the SPI master, deviation 17/19/20. Bridge− pogo connector J6 pinout is `BRIDGEMINUS-REQ-016` (repeated in `YMINUS-REQ-056`): `SPI_BUS_*`, `CS_BUS_LORA`, `RESET_RADIO`, `LORA_BUSY`, `LORA_DIO1`, `LORA_DIO3`, `EN_LORA`, `POK_LORA`, `EN_BURN`, `DEPLOY_CONFIRM`, etc. — incompatible with the April OBC V2.0 J6 / April TELECOM J3 fused pinout | Only April OBC V2.0 and April TELECOM documents are present; December OBC/Y− hardware and released schematics/ICD **Absent** | The April OBC V2.0 + April TELECOM combination **cannot exercise P3–P7** (at minimum P5–P7) through the December expander/flight path. P5–P7 require December OBC/Y− hardware and released schematics/ICD, or a separate ELE-approved bench harness/procedure explicitly defined by ELE (not improvised, not assumed). If only April boards exist, record P5–P7 **BLOCKED** on this incompatibility |
+| Harness drawing + mating connectors | OBC J6 ↔ TELECOM J3 ↔ Y−; the April V2.0 J6 does not expose `OBC_EXP_*` or the radio/deploy nets | **Absent** | A safe pin-to-pin harness cannot be built from the available documents |
 | December OBC and Y− schematics | Expander bit map, A0–A2 straps, `OBC_EXP_INT` pull-up | **Absent from SharePoint** | Expander address and pin map cannot be confirmed; fail-closed driver stays unconfigured |
 | Released COMMS schematic/ICD (J3 pin map) | Fixes the J3 pin for `LoRa_NRST`/`RESET_RADIO` and `DEPLOY_SENSE` under `BRIDGEMINUS-REQ-006` | **Absent** — April schematic has Rev empty and J3.4 fused, J3.5 unconnected | P5 reset probe point and P7 deploy probe cannot be fixed |
 | ICD (J6/J11, harness, COMMS J3) | Design-freeze deliverable, 28–29/12 | **Absent** | No released interface authority for the bench |
@@ -53,11 +60,29 @@ ICD before execution.
 | ESD protection | Board handling | Not confirmed | Hardware risk |
 
 **Do not substitute the April V2.0 J6 pinout for the December J6/J3 harness.**
-The April J6 carries INT1/INT2, SPI1/SPI2 bus, I2C2_CAM, I2C4_EXT, USART, NRST,
-POK_OBC, TEMP_GPIO_IN, +VBAT and GND. It carries no `CS_TTC`, `LoRa_BUSY`,
-`GPIO_INT`/`DIO1`, `LoRa_NRST` or `DEPLOY_SENSE`; the BOM has no MCP23017.
-The December requirements move those signals to the Y− expander and add
-`OBC_EXP_INT` on J6.13. The harness is therefore an ELE/ICD deliverable.
+The April OBC V2.0 J6 carries INT1/INT2, SPI1/SPI2 bus, I2C2_CAM, I2C4_EXT,
+USART, NRST, POK_OBC, TEMP_GPIO_IN, +VBAT and GND. It does **not** expose
+`OBC_EXP_SCL`, `OBC_EXP_SDA` or `OBC_EXP_INT` and the April BOM has **no
+MCP23017 / no expander**. It carries no `CS_TTC`, `LoRa_BUSY`,
+`GPIO_INT`/`DIO1`, `LoRa_NRST` or `DEPLOY_SENSE`.
+
+The December OBC J6 pinout is `OBC-REQ-022` (854-22-020): `OBC_EXP_SCL` on
+pin 11, `OBC_EXP_SDA` on 12, `OBC_EXP_INT` on 13; `SPI_BUS_MOSI`/`MISO`/`SCK`
+on 14–16; **no chip select on the SPI master**; OBC deviation on 17/19/20
+(17 `TEMP_GPIO_IN`, 19 `I2C_CAM_SCL`, 20 `I2C_CAM_SDA`). The Bridge− pogo
+connector J6 pinout is defined by `BRIDGEMINUS-REQ-016` and repeated in
+`YMINUS-REQ-056`: 1 GND, 2–3 +VBAT, 4 GND, 5 `EN_LORA`, 6 `POK_LORA`,
+7 `EN_LED2`, 8 `EN_BURN`, 9 `DEPLOY_CONFIRM`, 10 `PH_Z−`, 11 `LORA_BUSY`,
+12 `LORA_DIO1`, 13 `LORA_DIO3`, 14–16 `SPI_BUS_MOSI`/`MISO`/`SCK`,
+17 `CS_BUS_LORA`, 18 `RESET_RADIO`, 19 `TEMP_GPIO_IN`, 20 `TEMP_GPIO_OUT`.
+That pinout is incompatible with the April OBC V2.0 J6 and the April TELECOM
+J3 fused pinout (`DEPLOY_SENSE`/`LoRa_NRST` on J3.4, J3.5 unconnected).
+Therefore the **April OBC V2.0 + April TELECOM combination cannot exercise
+P3–P7 (at minimum P5–P7)** through the December expander/flight path. P5–P7
+require December OBC/Y− hardware and released schematics/ICD, or a separate
+ELE-approved bench harness/procedure explicitly defined by ELE (not
+improvised, not assumed). If only April boards exist, record P5–P7 **BLOCKED**
+on this incompatibility. The harness is therefore an ELE/ICD deliverable.
 
 ## 3. Facts the bench must respect
 
@@ -82,7 +107,7 @@ wires J3 pin 4 to a junction that ties `DEPLOY_SENSE` and `LoRa_NRST` into one
 fused net, and leaves J3 pin 5 unconnected (stub). `TTC_DREP_COMMSArchitecture_V01`
 Tab. 8 (extract line 401) lists `DEPLOY_SENSELoRa_NRST` on pin 4, and its text
 says the two signals are multiplexed onto a single OBC GPIO. The December
-requirement `BRIDGEMINUS-REQ-006` (`Schede.xlsx`, cell A139) requires the LoRa
+requirement `BRIDGEMINUS-REQ-006` (`Schede.xlsx`, row 139) requires the LoRa
 module NRESET to be driven only by `RESET_RADIO`, on a net connected to no
 other signal — but no released COMMS schematic or ICD exists showing the
 resulting J3 pin assignment. Until that released document, the J3 mapping is
@@ -102,14 +127,29 @@ on-board expander.
 
 ### 3.3 December requirement set (not a released schematic)
 
-- `OBC-REQ-022`: new J6 pinout; pin 11 `OBC_EXP_SCL`, 12 `OBC_EXP_SDA`,
-  13 `OBC_EXP_INT`; three SPI groups (CAM, CLOUD, BUS); no INT1/INT2/POK_OBC.
+- `OBC-REQ-022`: December J6 pinout (854-22-020); pin 11 `OBC_EXP_SCL`,
+  12 `OBC_EXP_SDA`, 13 `OBC_EXP_INT`; `SPI_BUS_MOSI`/`MISO`/`SCK` on 14–16;
+  no chip select on the SPI master; OBC deviation on 17/19/20; three SPI
+  groups (CAM on 3–5, CLOUD on 6–8, BUS on 14–16).
 - `OBC-REQ-025/026`: the six CS and `RESET_RADIO`, `LORA_BUSY`, `LORA_DIO1`,
   `LORA_DIO3`, `EN_BURN`, `DEPLOY_CONFIRM` are on the OBC expander on Y−.
-- `YMINUS-REQ-018/019/020/021/022`: expander outputs/inputs, open-drain
-  `CS_CLOUD`/`NRST_EPS`/`NRST_AOCS`, CS inactive high when unconfigured, CS
-  pulled up to always-on 3.3 V except `CS_CLOUD` to the switched CLOUD rail
-  (`YMINUS-REQ-023`).
+- `YMINUS-REQ-018/019/020/021/022/023`: expander outputs/inputs, open-drain
+  `CS_CLOUD`/`NRST_EPS`/`NRST_AOCS`, all six CS inactive high when
+  unconfigured, five CS pulled up to always-on 3.3 V except `CS_CLOUD` to the
+  switched CLOUD rail.
+- `YMINUS-REQ-024/025/026/027/110`: with the expander unconfigured,
+  `RESET_RADIO` (pull-up on Y−), `NRST_AOCS` (10 kΩ pull-up on Y−) and
+  `NRST_EPS` (pull-up on EPS) inactive, and `EN_BURN` low (pull-down on Z−
+  only; the `YMINUS-REQ-027` on-Y− pull-down was deleted 4 dic 2026).
+- `OBC-REQ-027/028`: `NRST_EPS` and `NRST_AOCS` are open-drain lines driven by
+  the OBC.
+- `OBC-REQ-031`: `SPI_BUS_*` clock frequency, mode and frame format are defined
+  in the OBC interface document (TBD; requirement status Open/TBD).
+- `BRIDGEMINUS-REQ-016` (repeated in `YMINUS-REQ-056`): Bridge− pogo J6 pinout
+  — 1 GND, 2–3 +VBAT, 4 GND, 5 `EN_LORA`, 6 `POK_LORA`, 7 `EN_LED2`,
+  8 `EN_BURN`, 9 `DEPLOY_CONFIRM`, 10 `PH_Z−`, 11 `LORA_BUSY`,
+  12 `LORA_DIO1`, 13 `LORA_DIO3`, 14–16 `SPI_BUS_MOSI`/`MISO`/`SCK`,
+  17 `CS_BUS_LORA`, 18 `RESET_RADIO`, 19 `TEMP_GPIO_IN`, 20 `TEMP_GPIO_OUT`.
 - `BRIDGEMINUS-REQ-006`: LoRa NRESET driven only by `RESET_RADIO`, no other
   signal on that net.
 - `OBC-REQ-017/018/019`: internal oscillator, no external crystal, 5 % time
@@ -122,10 +162,11 @@ on-board expander.
 **Battery-monitor identity is not settled.** Two readings exist in the
 delivered set and neither is waived by a released board/ICD:
 
-- `CELLHOLDER-REQ-004/012` (`Schede.xlsx`, cells A270/A278) and `EPS-REQ-009`
-  (cell A318) specify a **BQ76905** monitor on the Cell Holder, with its I²C
-  interface on `MONITOR_SCL`/`MONITOR_SDA` at J9.13/J9.14 through 1 kΩ series
-  resistors. `EPS-REQ-009` measures the pack through that Cell Holder monitor.
+- `CELLHOLDER-REQ-004` (`Schede.xlsx`, row 270), `CELLHOLDER-REQ-012`
+  (`Schede.xlsx`, row 278) and `EPS-REQ-009` (`Schede.xlsx`, row 318) specify
+  a **BQ76905** monitor on the Cell Holder, with its I²C interface on
+  `MONITOR_SCL`/`MONITOR_SDA` at J9.13/J9.14 through 1 kΩ series resistors.
+  `EPS-REQ-009` measures the pack through that Cell Holder monitor.
 - `SPF V3` telemetry `T_BATTERY_SOC` (extract line 1225) and `SPF V00`
   `T_BATTERY_SOC` (extract line 1016) describe a **BQ27441** gas gauge via
   EPS; `SW_DREP_Architecture_V01` §3.6 and §11.5 also say BQ27441.
@@ -151,9 +192,11 @@ downstream step. No step in this document is claimed executed.
 - **Action:** record board silkscreen revision, serial numbers, BOM
   differences from OBC V2.0/TELECOM, connector keying and damage; verify no
   short between +VBAT and GND; photograph the assembly.
-- **Pass:** identity and revision recorded; no short; connectors mate without
-  force.
-- **Evidence:** photographs, DMM readings, delivery documents.
+- **Pass:** identity and revision recorded; BOM differences from
+  OBC V2.0/TELECOM recorded; connector keying and any damage recorded (or
+  none found); no short between +VBAT and GND; connectors mate without force.
+- **Evidence:** photographs (including connector keying and any damage), DMM
+  readings, delivery documents, BOM comparison record.
 
 ### P1 — First power and MCU boot (current-limited)
 
@@ -162,17 +205,28 @@ downstream step. No step in this document is claimed executed.
 - **Action:** record the numeric current limit and its board-documentation
   source (if no documented limit exists, stop: P1 is BLOCKED); build the clean
   image from the recorded commit and stamp it with `make crc-stamp`
-  (`AGENTS.md:64-65`; `docs/dev/building.md:306-317`) before flashing; apply
-  +VBAT, measure rails, flash the stamped image, attach SWD/SWO, capture boot
-  output and MCU identity.
+  (`AGENTS.md:64-65`; `docs/dev/building.md:261-268,306-317`) before flashing;
+  on the bench host independently recompute the SHA-256 of the exact file
+  passed to the programmer (`sha256sum JOS/build/JOS.bin`, the file `make
+  flash` passes to `st-flash`) and match it to the build artifact from the
+  recorded clean commit, logging the command and the full 64-hex digest — do
+  not copy a self-reported digest value; apply +VBAT, measure rails, flash the
+  stamped image, attach SWD/SWO, capture boot output and MCU identity.
 - **Pass:** clean image built from the recorded commit and stamped with
-  `make crc-stamp` before flashing; recorded numeric current limit justified
-  against board documentation; rails within the board specification; MCU
-  boots; image commit and SHA-256 match the record; no unexpected reset.
+  `make crc-stamp` before flashing; image commit recorded; SHA-256
+  independently recomputed on the bench host from the exact file passed to
+  the programmer matches the SHA-256 of the build artifact from the recorded
+  clean commit, with the command and full digest logged; recorded numeric
+  current limit justified against board documentation; rails within the board
+  specification; MCU boots; no unexpected reset.
 - **Evidence:** PSU log including current limit, rail measurements, SWD ID,
-  boot log, build/stamp log, image digest (commit + SHA-256).
+  boot log, build/stamp log, independent digest log (the `sha256sum` command
+  and full SHA-256 for both the build-host artifact and the bench-host file
+  passed to the programmer), image commit.
 - **Blocked if:** no documented current limit; harness/ICD missing; board
-  revision differs from the documented one; image not stamped.
+  revision differs from the documented one; image not stamped; digest cannot
+  be independently recomputed or does not match the recorded clean-commit
+  build artifact.
 
 ### P2 — Clock, timebase and watchdog
 
@@ -206,26 +260,106 @@ downstream step. No step in this document is claimed executed.
   matches the released schematic; read-only `IODIR`/`IPOL`/`OLAT` values match
   the ELE bit map; no bus error.
 - **Evidence:** scan log, I2C capture, register dump, strap measurement.
-- **Blocked if:** documented address, A0–A2 strap or ELE bit map is absent.
-  The driver is fail-closed and must not be initialised with a guessed address.
+- **Blocked if:** documented address, A0–A2 strap or ELE bit map is absent;
+  only April OBC V2.0 hardware exists (its J6 does not expose
+  `OBC_EXP_SCL`/`OBC_EXP_SDA`/`OBC_EXP_INT` and it has no expander — §2). The
+  driver is fail-closed and must not be initialised with a guessed address.
 
-### P4 — SPI buses and CS idle states
+### P4 — SPI buses, safe first expander configuration and CS idle states
 
-- **Prerequisite:** P3 pass; harness; logic analyzer; released ICD/ELE bit map;
-  expander configured per the ELE bit map.
-- **Action:** verify SPI clock polarity and idle levels for all SPI groups
-  against the released ICD/ELE bit map; check every CS is inactive high before
-  and after expander configuration; run a bounded loopback only if the harness
-  provides one.
-- **Pass:** SPI clock polarity/idle levels verified for all SPI groups against
-  the released ICD/ELE bit map; all CS lines inactive high before and after
-  expander configuration per `YMINUS-REQ-021/022`; no bus contention; loopback
-  transfers the expected pattern if the harness provides a loopback path
-  (otherwise the absence of a harness loopback path is recorded explicitly).
-- **Evidence:** captures, register dump, loopback log or recorded absence of a
-  loopback path.
-- **Blocked if:** released ICD/ELE bit map is missing; CS default states cannot
-  be verified.
+- **Prerequisite:** P3 pass; harness; logic analyzer; DMM; released ICD/ELE bit
+  map including which expander pins drive `CS_CLOUD`, `NRST_EPS` and
+  `NRST_AOCS`; all expander outputs in their unconfigured state; ELE-approved
+  power-off or current-limited pre-check method; documented SPI interface per
+  `OBC-REQ-031`.
+- **Action — pre-configuration checks (expander unconfigured; power off or
+  current-limited as ICD allows):** before any write to the MCP23017, measure
+  and record:
+  - `EN_BURN` low — `YMINUS-REQ-026`; the pull-down is on Z− (R20) per the
+    `YMINUS-REQ-027` deletion note, not on Y−;
+  - `RESET_RADIO` inactive/high — `YMINUS-REQ-024` and pull-up
+    `YMINUS-REQ-025`;
+  - `NRST_EPS` inactive/high — `YMINUS-REQ-024` (pull-up on EPS); open-drain
+    driven by the OBC per `OBC-REQ-027`;
+  - `NRST_AOCS` inactive/high — `YMINUS-REQ-024`, 10 kΩ pull-up on Y− per
+    `YMINUS-REQ-110`; open-drain driven by the OBC per `OBC-REQ-028`;
+  - all six chip selects inactive/high — `YMINUS-REQ-021` (`CS_BUS_EPS`,
+    `CS_BUS_AOCS`, `CS_BUS_LORA`, `CS_CAM`, `CS_FLASH_CAM`, `CS_CLOUD`); five
+    are pulled to the always-on 3.3 V rail (`YMINUS-REQ-022`), but `CS_CLOUD`
+    is pulled to the switched CLOUD 3.3 V rail, not always-on
+    (`YMINUS-REQ-023`) — verify its state with the CLOUD rail state recorded
+    and do not treat it as an always-on 3.3 V pull-up; with the CLOUD rail off,
+    verify absence of a low drive through the rail/switch state;
+  - `SPI_BUS_*` clock frequency, mode (CPOL/CPHA) and frame format — verify
+    against the OBC interface document/ICD per `OBC-REQ-031` (requirement
+    status Open/TBD); if the ICD does not define frequency, mode or frame
+    format, record P4 **BLOCKED** on this criterion — do not assume firmware
+    defaults.
+- **Action — safe first configuration sequence:** with power current-limited
+  (or as ICD allows) and the logic analyzer watching all CS lines,
+  `RESET_RADIO`, `NRST_EPS`, `NRST_AOCS` and `EN_BURN`, configure the MCP23017
+  through the repo driver (`JOS/docs/api/mcp23017.md`):
+  1. `mcp23017_init()` with the address confirmed in P3 (probes `0x05`, reads
+     `IODIR`/`IPOL`/`OLAT`; refuses a bank mismatch and non-zero `IPOL`, and
+     leaves the driver deconfigured on failure).
+  2. Latch before direction: write the full output latch (`OLATA`/`OLATB`,
+     `mcp23017_write_output()` or equivalent) to inactive levels first: push-pull
+     chip selects (`CS_BUS_EPS`, `CS_BUS_AOCS`, `CS_BUS_LORA`, `CS_CAM`,
+     `CS_FLASH_CAM`) high, `RESET_RADIO` high, `EN_BURN` low; for the
+     open-drain-emulated `CS_CLOUD`, `NRST_EPS` and `NRST_AOCS` clear the latch
+     bit to 0 (the released/Hi-Z state — high comes only from the external
+     pull-up, the driver never drives them high). `write_output()` is two I2C
+     byte writes, not an atomic 16-pin update (a transient mixed old/new state
+     is possible), so watch for any transient low on CS/reset or high on
+     `EN_BURN` between the two bytes.
+  3. Only with the latch known, set `IODIR` outputs
+     (`mcp23017_set_direction()`) for the push-pull lines only; the driver
+     refuses a direction write while the latch cache is unknown precisely
+     because `IODIR=0` would drive a stale level and could assert an active-low
+     CS. Keep `CS_CLOUD`, `NRST_EPS` and `NRST_AOCS` as inputs (released;
+     external pull-ups define inactive high) and never enable them as push-pull
+     outputs.
+  4. For `CS_CLOUD`, `NRST_EPS` and `NRST_AOCS` (`YMINUS-REQ-018`/`020`; the
+     MCP23017 has no native open-drain output mode), any assertion later uses
+     `mcp23017_open_drain_set()`: asserted/low = write the latch bit to 0 while
+     the pin is still an input, then change that port's `IODIR` bit to output;
+     released/high-Z = return the pin to input first, then clear any stale high
+     latch while input, leaving the external pull-up to define high. It
+     rewrites exactly one port's `IODIR` byte, preserves the other seven bits,
+     and refuses pins 7/15. In this first-configuration pass the three
+     open-drain lines stay released (input, latch 0) unless the ICD calls for
+     an explicit assertion.
+  5. Verify no low glitch/pulse on any CS or reset line and no high pulse on
+     `EN_BURN` during the whole configuration window (init, latch write,
+     direction write, open-drain changes); then verify SPI clock polarity and
+     idle levels for all SPI groups against the released ICD/ELE bit map and
+     run a bounded loopback only if the harness provides one.
+- **Pass:** all pre-configuration levels measured as listed (`EN_BURN` low;
+  `RESET_RADIO`, `NRST_EPS`, `NRST_AOCS` inactive/high; all six CS
+  inactive/high, with `CS_CLOUD` verified against the switched CLOUD rail
+  state); `SPI_BUS_*` clock frequency, mode (CPOL/CPHA) and frame format
+  verified against the OBC interface document/ICD per `OBC-REQ-031`; expander
+  configured latch-before-direction with `OLAT` inactive levels written before
+  `IODIR` outputs; open-drain handling of `CS_CLOUD`/`NRST_EPS`/`NRST_AOCS`
+  per `YMINUS-REQ-018`/`020` and `JOS/docs/api/mcp23017.md`; no low glitch or
+  pulse observed on CS/reset lines and no high pulse on `EN_BURN` during
+  configuration; all CS lines inactive high before and after configuration per
+  `YMINUS-REQ-021/022/023`; SPI clock polarity/idle levels verified for all SPI
+  groups; no bus contention; loopback transfers the expected pattern if the
+  harness provides a loopback path (otherwise the absence of a harness loopback
+  path is recorded explicitly).
+- **Evidence:** pre-check measurement log, logic-analyzer/I2C captures covering
+  the whole configuration window (CS, `RESET_RADIO`, `NRST_EPS`, `NRST_AOCS`,
+  `EN_BURN`, SCL/SDA), expander register dump, SPI frequency/mode/frame
+  measurement or ICD citation, loopback log or recorded absence of a loopback
+  path.
+- **Blocked if:** released ICD/ELE bit map or expander pin map is missing; the
+  OBC interface document/ICD does not define `SPI_BUS_*` clock frequency, mode
+  or frame format (`OBC-REQ-031` Open/TBD — do not assume firmware defaults);
+  CS/reset/`EN_BURN` default states cannot be verified; any pre-configuration
+  check fails (stop, do not configure the expander); only April OBC V2.0
+  hardware exists (its J6 does not expose `OBC_EXP_SCL`/`SDA`/`INT` and has no
+  expander — §2).
 
 ### P5 — Radio reset, BUSY and initialization
 
@@ -236,12 +370,32 @@ downstream step. No step in this document is claimed executed.
   `LORA_DIO3`, `DEPLOY_CONFIRM`, `OBC_EXP_INT`, and `main.c:224` ignores the
   `lora_init()` return. The released December OBC/Y− schematics, expander bit
   map/A0–A2, released COMMS schematic/ICD with J3 pin map, and an
-  expander-path firmware image are absent.
-- **Prerequisite (all required):** P4 pass; TELECOM board; RF
-  attenuator/shielded enclosure; released December OBC + Y− schematic with
-  expander bit map and A0–A2 straps; released COMMS schematic/ICD with J3 pin
-  map; logic analyzer on the J3 pin fixed by the released ICD; firmware image
-  implementing the expander path (commit/image recorded).
+  expander-path firmware image are absent. **If only April OBC V2.0 + April
+  TELECOM boards exist, P5 is additionally BLOCKED on hardware
+  incompatibility:** the April OBC V2.0 J6 does **not** expose
+  `OBC_EXP_SCL`/`OBC_EXP_SDA`/`OBC_EXP_INT` and has **no expander**; the
+  December OBC J6 pinout is `OBC-REQ-022` (854-22-020, `OBC_EXP_*` on 11–13,
+  `SPI_BUS_*` on 14–16, no chip select on the SPI master, deviation 17/19/20)
+  and the Bridge− pogo J6 pinout is `BRIDGEMINUS-REQ-016` (repeated in
+  `YMINUS-REQ-056`, carrying `SPI_BUS_*`, `CS_BUS_LORA`, `RESET_RADIO`,
+  `LORA_BUSY`, `LORA_DIO1`, `LORA_DIO3`, `EN_LORA`, `POK_LORA`, `EN_BURN`,
+  `DEPLOY_CONFIRM`, etc.) — incompatible with the April OBC V2.0 J6 / April
+  TELECOM J3 fused pinout.
+- **Prerequisite (all required):** P4 pass; December OBC and Y− hardware
+  matching `OBC-REQ-022` (854-22-020; `OBC_EXP_*` on 11–13, `SPI_BUS_*` on
+  14–16, no chip select on the SPI master, deviation 17/19/20) and
+  `BRIDGEMINUS-REQ-016`/`YMINUS-REQ-056` (Bridge− J6 carrying `SPI_BUS_*`,
+  `CS_BUS_LORA`, `RESET_RADIO`, `LORA_BUSY`, `LORA_DIO1`, `LORA_DIO3`,
+  `EN_LORA`, `POK_LORA`, `EN_BURN`, `DEPLOY_CONFIRM`, etc.) — the April OBC
+  V2.0 J6 does **not** expose `OBC_EXP_SCL`/`OBC_EXP_SDA`/`OBC_EXP_INT`, has
+  **no expander**, and its J6 / April TELECOM J3 fused pinout is incompatible
+  with those December pinouts — or a separate ELE-approved bench
+  harness/procedure explicitly defined by ELE (not improvised, not assumed);
+  TELECOM board; RF attenuator/shielded enclosure; released December OBC + Y−
+  schematic with expander bit map and A0–A2 straps; released COMMS
+  schematic/ICD with J3 pin map; logic analyzer on the J3 pin fixed by the
+  released ICD; firmware image implementing the expander path (commit/image
+  recorded).
 - **Action:** drive `RESET_RADIO` through the expander, measure the active-low
   pulse on the J3 pin fixed by the released COMMS ICD (April schematic: J3.4
   is fused `DEPLOY_SENSE`/`LoRa_NRST`; J3.5 is unconnected and not a valid
@@ -253,16 +407,37 @@ downstream step. No step in this document is claimed executed.
 - **Evidence:** J3 capture at the ICD-defined pin, expander register log, init
   status.
 - **Blocked until:** the prerequisites above exist and their documents and
-  firmware commit/image are recorded.
+  firmware commit/image are recorded; the December OBC/Y− hardware and
+  released schematics/ICD exist (or ELE explicitly defines a separate approved
+  bench harness/procedure). If only April OBC V2.0 + April TELECOM boards
+  exist, P5–P7 are **BLOCKED** on the hardware incompatibility: the April OBC
+  V2.0 J6 does not expose `OBC_EXP_SCL`/`SDA`/`INT` and has no expander, and
+  its pinout / April TELECOM J3 fused net is incompatible with `OBC-REQ-022`
+  and `BRIDGEMINUS-REQ-016` / `YMINUS-REQ-056`.
 
 ### P6 — TX/RX with an RF peer (attenuated)
 
 - **Status: BLOCKED** — same prerequisite gap as P5: the release
-  ICDs/schematics and expander-path firmware image are absent.
-- **Prerequisite:** P5 pass; known-good peer; attenuator/enclosure; legal
-  frequency authorization for the bench; released December OBC + Y− schematic
-  with expander bit map/A0–A2; released COMMS schematic/ICD with J3 pin map;
-  expander-path firmware image (commit/image recorded).
+  ICDs/schematics and expander-path firmware image are absent. **If only April
+  OBC V2.0 + April TELECOM boards exist, P6 is additionally BLOCKED on hardware
+  incompatibility** (April OBC V2.0 J6 has no `OBC_EXP_SCL`/`SDA`/`INT` and no
+  expander; `OBC-REQ-022` / `BRIDGEMINUS-REQ-016` / `YMINUS-REQ-056` pinouts
+  are incompatible with the April OBC V2.0 J6 / April TELECOM J3 fused pinout
+  — see P5 and §2).
+- **Prerequisite:** P5 pass; December OBC and Y− hardware matching
+  `OBC-REQ-022` (854-22-020; `OBC_EXP_*` on 11–13, `SPI_BUS_*` on 14–16, no
+  chip select on the SPI master, deviation 17/19/20) and
+  `BRIDGEMINUS-REQ-016`/`YMINUS-REQ-056` (Bridge− J6 carrying `SPI_BUS_*`,
+  `CS_BUS_LORA`, `RESET_RADIO`, `LORA_BUSY`, `LORA_DIO1`, `LORA_DIO3`,
+  `EN_LORA`, `POK_LORA`, `EN_BURN`, `DEPLOY_CONFIRM`, etc.) — the April OBC
+  V2.0 J6 does **not** expose `OBC_EXP_SCL`/`OBC_EXP_SDA`/`OBC_EXP_INT`, has
+  **no expander**, and its J6 / April TELECOM J3 fused pinout is incompatible
+  with those December pinouts — or a separate ELE-approved bench
+  harness/procedure explicitly defined by ELE (not improvised, not assumed);
+  known-good peer; attenuator/enclosure; legal frequency authorization for the
+  bench; released December OBC + Y− schematic with expander bit map/A0–A2;
+  released COMMS schematic/ICD with J3 pin map; expander-path firmware image
+  (commit/image recorded).
 - **Action:** send one bounded known payload, confirm the peer receives it;
   send one peer frame, confirm DIO1 at the J3 pin fixed by the released ICD,
   `OBC_EXP_INT` at J6.13 and the target payload.
@@ -270,19 +445,37 @@ downstream step. No step in this document is claimed executed.
   recorded as observations, not qualification.
 - **Evidence:** peer/target logs, captures, attenuator setting.
 - **Blocked until:** P5 passes and the expander-path firmware image is
-  recorded.
+  recorded; the December OBC/Y− hardware and released schematics/ICD exist (or
+  ELE explicitly defines a separate approved bench harness/procedure). If only
+  April OBC V2.0 + April TELECOM boards exist, P5–P7 are **BLOCKED** on the
+  hardware incompatibility (`OBC-REQ-022` / `BRIDGEMINUS-REQ-016` /
+  `YMINUS-REQ-056` vs the April OBC V2.0 J6 / April TELECOM J3 fused pinout;
+  no `OBC_EXP_*`, no expander).
 
 ### P7 — Deploy sensing in both passive fixture states
 
 - **Status: BLOCKED** — same prerequisite gap as P5: the release
   ICDs/schematics and expander-path firmware image are absent; deploy polarity
-  is also unconfirmed.
-- **Prerequisite:** P6 pass; ELE-approved passive fixture; released December
-  OBC + Y− schematic with expander bit map/A0–A2; released COMMS
-  schematic/ICD with J3 pin map and ELE polarity reference; logic analyzer on
-  the J3 pin fixed by the released ICD (April J3.4 is fused) and the expander
-  input; firmware implementing `DEPLOY_CONFIRM` through the expander
-  (commit/image recorded).
+  is also unconfirmed. **If only April OBC V2.0 + April TELECOM boards exist,
+  P7 is additionally BLOCKED on hardware incompatibility** (April OBC V2.0 J6
+  has no `OBC_EXP_SCL`/`SDA`/`INT` and no expander; `OBC-REQ-022` /
+  `BRIDGEMINUS-REQ-016` / `YMINUS-REQ-056` pinouts are incompatible with the
+  April OBC V2.0 J6 / April TELECOM J3 fused pinout — see P5 and §2).
+- **Prerequisite:** P6 pass; ELE-approved passive fixture; December OBC and Y−
+  hardware matching `OBC-REQ-022` (854-22-020; `OBC_EXP_*` on 11–13,
+  `SPI_BUS_*` on 14–16, no chip select on the SPI master, deviation 17/19/20)
+  and `BRIDGEMINUS-REQ-016`/`YMINUS-REQ-056` (Bridge− J6 carrying
+  `SPI_BUS_*`, `CS_BUS_LORA`, `RESET_RADIO`, `LORA_BUSY`, `LORA_DIO1`,
+  `LORA_DIO3`, `EN_LORA`, `POK_LORA`, `EN_BURN`, `DEPLOY_CONFIRM`, etc.) —
+  the April OBC V2.0 J6 does **not** expose `OBC_EXP_SCL`/`OBC_EXP_SDA`/
+  `OBC_EXP_INT`, has **no expander**, and its J6 / April TELECOM J3 fused
+  pinout is incompatible with those December pinouts — or a separate
+  ELE-approved bench harness/procedure explicitly defined by ELE (not
+  improvised, not assumed); released December OBC + Y− schematic with
+  expander bit map/A0–A2; released COMMS schematic/ICD with J3 pin map and
+  ELE polarity reference; logic analyzer on the J3 pin fixed by the released
+  ICD (April J3.4 is fused) and the expander input; firmware implementing
+  `DEPLOY_CONFIRM` through the expander (commit/image recorded).
 - **Action:** sample `DEPLOY_CONFIRM` in both physical states; record the raw
   levels and the expander reads; do not actuate the thermal knife.
 - **Pass:** both states produce the ELE-approved values; no radio reset or
@@ -291,6 +484,13 @@ downstream step. No step in this document is claimed executed.
 - **Blocked if:** polarity has not been confirmed (stowed=LOW/deployed=HIGH
   is an inference from the Norm Open contact and the pull-up note, not a
   fact); P6 is blocked; firmware or released ICD docs are missing.
+- **Blocked until:** the December OBC/Y− hardware and released
+  schematics/ICD exist (or ELE explicitly defines a separate approved bench
+  harness/procedure), and the prerequisites above are recorded. If only April
+  OBC V2.0 + April TELECOM boards exist, P5–P7 are **BLOCKED** on the hardware
+  incompatibility (`OBC-REQ-022` / `BRIDGEMINUS-REQ-016` / `YMINUS-REQ-056` vs
+  the April OBC V2.0 J6 / April TELECOM J3 fused pinout; no `OBC_EXP_*`, no
+  expander).
 
 ### P8 — EPS SPI link (only if an EPS board exists)
 
@@ -334,11 +534,26 @@ downstream step. No step in this document is claimed executed.
   the `lora_init()` return; `bms_poll()` returns `-1` (`App/bms/bms.c:164-191`).
   **P5–P8 are BLOCKED** until the expander-path firmware image and the
   ICDs/schematics exist.
-- The April OBC V2.0 + TELECOM combination cannot exercise the December radio
-  control path without the Y− expander or a bench harness that ELE has not
-  defined. Do not improvise one.
-- Software may be prepared and host-tested now; target execution of P0–P4
-  starts only after hardware, harness and the missing ELE/SYS documents exist.
-  P5–P8 additionally require the released ICDs/schematics and firmware
-  implementing the expander/EPS paths. No step is PASS until its prerequisites
-  and every criterion/evidence item are present.
+- **April vs December hardware incompatibility:** the April OBC V2.0 J6 does
+  **not** expose `OBC_EXP_SCL`/`OBC_EXP_SDA`/`OBC_EXP_INT` and has **no
+  expander**. The December OBC J6 pinout is `OBC-REQ-022` (854-22-020):
+  `OBC_EXP_SCL`/`SDA`/`INT` on 11–13, `SPI_BUS_*` on 14–16, no chip select on
+  the SPI master, OBC deviation 17/19/20. The Bridge− pogo connector J6 pinout
+  is defined by `BRIDGEMINUS-REQ-016` (repeated in `YMINUS-REQ-056`), carrying
+  `SPI_BUS_*`, `CS_BUS_LORA`, `RESET_RADIO`, `LORA_BUSY`, `LORA_DIO1`,
+  `LORA_DIO3`, `EN_LORA`, `POK_LORA`, `EN_BURN`, `DEPLOY_CONFIRM`, etc. — this
+  is incompatible with the April OBC V2.0 J6 / April TELECOM J3 fused pinout.
+  Therefore the **April OBC V2.0 + April TELECOM combination cannot exercise
+  P3–P7 (at minimum P5–P7)** through the December expander/flight path. P5–P7
+  require December OBC/Y− hardware and released schematics/ICD, or a separate
+  ELE-approved bench harness/procedure explicitly defined by ELE (not
+  improvised, not assumed). **If only April boards exist, record P5–P7 BLOCKED
+  on this incompatibility.**
+- Software may be prepared and host-tested now; target execution of P0–P2
+  starts only after hardware, harness and the missing ELE/SYS documents exist;
+  P3–P7 require the December OBC/Y− hardware (or an ELE-approved harness/
+  procedure), released ICDs/schematics and — for P5–P7 — firmware implementing
+  the expander path; P8 additionally requires the EPS path. P4 is also BLOCKED
+  until the OBC interface document/ICD defines `SPI_BUS_*` clock frequency,
+  mode and frame format (`OBC-REQ-031` is Open/TBD). No step is PASS until its
+  prerequisites and every criterion/evidence item are present.
