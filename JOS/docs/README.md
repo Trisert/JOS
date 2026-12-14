@@ -13,6 +13,7 @@ Welcome to the JOS (RedPill) On-Board Software documentation.
 | SRAM2 parity / critical data | [docs/dev/sram2_parity.md](dev/sram2_parity.md) |
 | SEU mitigation / RAM scrubbing | [docs/dev/seu_mitigation.md](dev/seu_mitigation.md) |
 | Power modes / sleep-wakeup status | [docs/dev/power_modes.md](dev/power_modes.md) |
+| Idle power API (shallow Sleep entry) | [docs/api/idle_power.md](api/idle_power.md) |
 | Module APIs | [docs/api/](api/) |
 | System design / runtime diagrams | [docs/arch/README.md](arch/README.md) |
 | Qualification snapshots | [docs/qual/](qual/) |
@@ -25,6 +26,7 @@ docs/
 ├── README.md           # This file
 ├── api/                # Module API reference
 │   ├── obsw.md         # State machine, watchdog, LastStates pool
+│   ├── idle_power.md   # Idle power entry policy (shallow Sleep)
 │   ├── bms.md          # Battery management (EPS interface)
 │   ├── comms.md        # LoRa TT&C (SX1268)
 │   ├── memory.md       # FRAM cyclic buffer, Flash write, LastStates
@@ -58,6 +60,7 @@ docs/
 ### OBSW (Core)
 - **State Machine:** 5-state FSM (OFF → INIT → CRIT → READY → ACTIVE)
 - **Watchdog:** task monitoring, anomaly detection
+- **Idle power:** shallow Sleep entry policy (`idle_power_enter_once()`, see [docs/api/idle_power.md](api/idle_power.md))
 - **LastStates:** Flash log of state transitions (@ `0x08080000`)
 
 ### Payloads
