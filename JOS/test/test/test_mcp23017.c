@@ -318,9 +318,64 @@ void test_input_only_pins_reject_gpa7_gpb7(void)
     TEST_ASSERT_EQUAL_INT(7, high);
     TEST_ASSERT_EQUAL_INT(0, writes);
 
-    /* Driving them as outputs stays legal. */
+    /* Driving them as outputs stays legal once IODIR has made IO7 an output. */
     TEST_ASSERT_EQUAL_INT(0, mcp23017_set_pin(7, 1));
     TEST_ASSERT_EQUAL_INT(0, mcp23017_set_pin(15, 1));
+}
+
+void test_set_pin_refuses_io7_while_still_configured_input(void)
+{
+    /* Power-on IODIR=0xFF: IO7 is not driven yet. Success here would be a
+     * false claim and would leave the pin in the forbidden input state. */
+    regs[MCP23017_REG_IODIRA] = 0x80u;
+    regs[MCP23017_REG_IODIRB] = 0x80u;
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_init(ADDR));
+    writes = 0;
+
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_pin(7, 1));
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_pin(15, 1));
+    TEST_ASSERT_EQUAL_INT(0, writes);
+
+    /* Recovering IO7 as an output makes the same requests legal. */
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(MCP23017_INPUT_MASK));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_pin(7, 1));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_pin(15, 1));
+}
+
+void test_read_input_refuses_when_io7_is_input(void)
+{
+    uint16_t value = 0u;
+
+    regs[MCP23017_REG_IODIRA] = 0x80u;
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_init(ADDR));
+    reads = 0;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_read_input(&value));
+    TEST_ASSERT_EQUAL_INT(0, reads);
+    TEST_ASSERT_EQUAL_HEX16(0u, value);
+
+    /* Port B's IO7 is also enough to make the two-port read unsafe. */
+    regs[MCP23017_REG_IODIRA] = 0x00u;
+    regs[MCP23017_REG_IODIRB] = 0x80u;
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_init(ADDR));
+    reads = 0;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_read_input(&value));
+    TEST_ASSERT_EQUAL_INT(0, reads);
+}
+
+void test_get_pin_refuses_port_io7_input(void)
+{
+    int high = 7;
+
+    regs[MCP23017_REG_IODIRA] = 0x81u;   /* GPA0 is an input, GPA7 is not */
+    regs[MCP23017_REG_IODIRB] = 0x01u;   /* GPB0 is an input, GPB7 is output */
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_init(ADDR));
+    reads = 0;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_get_pin(0u, &high));
+    TEST_ASSERT_EQUAL_INT(7, high);
+    TEST_ASSERT_EQUAL_INT(0, reads);
+
+    /* Port B is independent: GPA7 input does not block a GPB input read. */
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_get_pin(8u, &high));
 }
 
 void test_read_input_masks_output_only_pins(void)

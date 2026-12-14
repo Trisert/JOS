@@ -24,6 +24,9 @@
 /* GPA7 and GPB7 are output-only on the MCP23017 (DS20001952 Rev D, Table 2-1
  * and 3.5.1); IO7 must stay an output. Reading them as inputs can corrupt SDA. */
 #define MCP23017_INPUT_MASK 0x7F7Fu
+/* IO7 of each port (bits 7 and 15). These must stay outputs; a GPIO read
+ * while either is an input can corrupt SDA. */
+#define MCP23017_OUTPUT_ONLY_MASK 0x8080u
 
 /* Bank 0 register addresses, power-on default (MCP23017 datasheet). */
 #define MCP23017_REG_IODIRA 0x00u
@@ -76,12 +79,16 @@ int mcp23017_set_direction(uint16_t mask);
 int mcp23017_write_output(uint16_t value);
 
 /* Read both GPIO ports and mask output-only pins plus pins configured as
- * outputs. Requires a known direction; output is written only on success. */
+ * outputs. Requires a known direction and refuses before the bus transfer if
+ * either port's IO7 is configured as input, because that read can corrupt
+ * SDA (DS20001952 Rev D 3.5.1; Microchip KB 000014776). Output is written only
+ * on success. */
 int mcp23017_read_input(uint16_t *value);
 
 /* Modify one output pin without disturbing the other latch byte. Refuses when
  * direction/latch are unknown or when the selected pin is configured input.
- * GPA7/GPB7 remain legal outputs regardless of their IODIR bits. */
+ * GPA7/GPB7 must be configured as outputs (IODIR=0) before they can be driven;
+ * they cannot be used as inputs. */
 int mcp23017_set_pin(int pin, int high);
 
 /* Read one input pin; *high is written only on success. Refuses GPA7/GPB7,

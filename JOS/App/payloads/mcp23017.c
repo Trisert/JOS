@@ -210,6 +210,12 @@ int mcp23017_read_input(uint16_t *value)
     if ((value == NULL) || !configured() || !s_direction_valid) {
         return -1;
     }
+    /* Reading GPIO while IO7 is an input can corrupt SDA if that pin changes
+     * during the transfer (DS20001952 Rev D 3.5.1; Microchip KB 000014776).
+     * Masking the returned bit after the transfer is too late. */
+    if ((s_direction & MCP23017_OUTPUT_ONLY_MASK) != 0u) {
+        return -1;
+    }
     if (g_ops->read(s_addr, MCP23017_REG_GPIOA, &a) != 0) {
         return -1;
     }
@@ -235,11 +241,12 @@ int mcp23017_set_pin(int pin, int high)
     pin_mask = (uint16_t)(1u << pin);
     /* After a failed write the latch/direction caches may not match hardware;
      * refuse rather than clobber outputs or claim an input pin was driven.
-     * GPA7/GPB7 are output-only regardless of their IODIR bits. */
+     * GPA7/GPB7 must be configured as outputs: with IODIR=1 they are not
+     * driven, and the datasheet forbids using them as inputs. */
     if (!s_latch_valid || !s_direction_valid) {
         return -1;
     }
-    if (((pin & 7) != 7) && ((s_direction & pin_mask) != 0u)) {
+    if ((s_direction & pin_mask) != 0u) {
         return -1;
     }
     if (pin < 8) {
@@ -288,6 +295,11 @@ int mcp23017_get_pin(int pin, int *high)
      * external input sample. Direction must also be known after every write. */
     if (!s_direction_valid ||
         ((s_direction & (uint16_t)(1u << pin)) == 0u)) {
+        return -1;
+    }
+    /* The selected port's IO7 must be an output before any GPIO read: an
+     * input there can corrupt SDA during the transfer (see read_input). */
+    if ((s_direction & ((pin < 8) ? 0x0080u : 0x8000u)) != 0u) {
         return -1;
     }
     reg = (pin < 8) ? MCP23017_REG_GPIOA : MCP23017_REG_GPIOB;
