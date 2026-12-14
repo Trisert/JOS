@@ -18,8 +18,8 @@ only public API in the current header/source is:
   prove the MCU entered Sleep.
 - A `false` return is the refusal path: no primitive was supplied (`NULL`), so
   nothing is called and no state changes.
-- There is no `idle_power_set_sleep()` function or other mode-setting API in
-  this module. It does not enter Stop, Standby or Shutdown, does not configure
+- There is no mode-setting or parameter API in this module. It does not enter
+  Stop, Standby or Shutdown, does not configure
   tickless idle, and does not change the timebase or watchdog policy.
 
 ## Target use in this build
@@ -48,7 +48,7 @@ only public API in the current header/source is:
 - `test_idle_power_uses_the_supplied_primitive_each_call` — a changed
   primitive is used on the next call.
 
-Run them with `cd JOS && ceedling test:test_idle_power`. Host tests exercise
+Run them with `cd JOS/test && ceedling test:test_idle_power`. Host tests exercise
 only the callable/refusal contract, never MCU power states; see
 `docs/dev/power_modes.md` §7 for recorded gate evidence and unverified target
 behavior.

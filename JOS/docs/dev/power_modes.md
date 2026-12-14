@@ -125,8 +125,8 @@ Sleep/Stop/Standby/Shutdown.
 
 Wake-up sources configured today: **EXTI0 only**, wired to the radio DIO1
 (`Core/Src/stm32l4xx_it.c:291-294`). There is no RTC and no LPTIM peripheral
-in the CubeMX configuration: `Core/Src/main.c:82-89` has no
-`MX_RTC_Init`/`MX_LPTIM_Init`, `JOS.ioc:259-261` lists LPTIM only as RCC
+in the CubeMX configuration: the init call list `Core/Src/main.c:142-151`
+contains no `MX_RTC_Init`/`MX_LPTIM_Init` (prototypes `:80-90`), `JOS.ioc:259-261` lists LPTIM only as RCC
 frequency parameters, and the RTC is documented as **not clocked in this
 build** (`HAL_RTC_MODULE_ENABLED` off, `Core/Inc/stm32l4xx_hal_conf.h:72`, no
 backup-domain access — `Core/Src/sram2_parity.c:130-132`; LPTIM module off,
