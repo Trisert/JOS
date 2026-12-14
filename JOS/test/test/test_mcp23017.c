@@ -93,7 +93,7 @@ void test_init_rejects_addresses_outside_strap_range(void)
 void test_init_probes_iocon_and_accepts_bank_zero(void)
 {
     TEST_ASSERT_EQUAL_INT(0, mcp23017_init(0x27u));
-    TEST_ASSERT_EQUAL_INT(5, reads);  /* bank probe + IODIRA/B + OLATA/B */
+    TEST_ASSERT_EQUAL_INT(7, reads);  /* bank probe + IODIR A/B + IPOL A/B + OLAT A/B */
     TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_IOCON_BANK1, first_read_reg);
     TEST_ASSERT_EQUAL_UINT8(MCP23017_REG_OLATB, last_read_reg);
     TEST_ASSERT_EQUAL_UINT8(0x27u, last_addr);
@@ -166,11 +166,54 @@ void test_init_refuses_bank_one_layout(void)
     TEST_ASSERT_EQUAL_INT(0, writes);
 }
 
-void test_init_refuses_set_bit_at_bank_one_iocon_alias(void)
+void test_bank_probe_refuses_bank_zero_gpintenb_bit7(void)
 {
-    /* 0x05 is GPINTENB in bank 0. Only its BANK-bit meaning in bank 1
-     * makes it a discriminator, so a set bit here must refuse. */
+    /* Precondition of the 0x05 probe: 0x05 is GPINTENB in bank 0. A bank-0
+     * device whose GPINTENB.7 is set is indistinguishable from bank-1 IOCON
+     * with BANK=1, so init refuses it (fail-closed false refusal) rather than
+     * guessing the register map. Any other GPINTEN bit remains acceptable. */
     regs[MCP23017_REG_IOCON_BANK1] = MCP23017_IOCON_BANK;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_init(ADDR));
+
+    /* Bits 0..6 of the same bank-0 register do not look like IOCON.BANK. */
+    regs[MCP23017_REG_IOCON_BANK1] = 0x7Fu;
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_init(ADDR));
+}
+
+void test_init_refuses_nonzero_input_polarity(void)
+{
+    uint16_t value = 0xAAAAu;
+    int high = -1;
+
+    /* A warm reset of the MCU alone does not reset the expander: IPOLA/IPOLB
+     * written by an earlier boot survive in the chip. Inverted GPIO reads
+     * would otherwise look like valid samples, so init must refuse. */
+    regs[MCP23017_REG_IPOLA] = 0x01u;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_init(ADDR));
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_read_input(&value));
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_get_pin(1u, &high));
+    TEST_ASSERT_EQUAL_HEX16(0xAAAAu, value);
+    TEST_ASSERT_EQUAL_INT(0, writes);
+
+    regs[MCP23017_REG_IPOLA] = 0u;
+    regs[MCP23017_REG_IPOLB] = 0x80u;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_init(ADDR));
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_read_input(&value));
+    TEST_ASSERT_EQUAL_HEX16(0xAAAAu, value);
+
+    /* Both registers zero again: the device becomes usable. */
+    regs[MCP23017_REG_IPOLB] = 0u;
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_init(ADDR));
+}
+
+void test_init_fails_when_input_polarity_is_unreadable(void)
+{
+    fail_read_reg = MCP23017_REG_IPOLA;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_init(ADDR));
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_write_output(0u));
+    TEST_ASSERT_EQUAL_INT(0, writes);
+
+    fail_read_reg = MCP23017_REG_IPOLB;
     TEST_ASSERT_EQUAL_INT(-1, mcp23017_init(ADDR));
 }
 
@@ -407,6 +450,36 @@ void test_partial_output_write_invalidates_latch_cache(void)
     TEST_ASSERT_EQUAL_INT(0, mcp23017_write_output(0x0000u));
     TEST_ASSERT_EQUAL_INT(0, mcp23017_set_pin(0u, 1));
     TEST_ASSERT_EQUAL_UINT8(0x01u, regs[MCP23017_REG_OLATA]);
+}
+
+void test_set_direction_refuses_outputs_while_latch_is_unknown(void)
+{
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_init(ADDR));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(MCP23017_INPUT_MASK));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_write_output(0x00FFu));
+
+    fail_write_reg = MCP23017_REG_OLATB;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_write_output(0x0000u));
+    fail_write_reg = 0xFFu;
+
+    /* Enabling any output now would drive an unknown OLAT byte: with
+     * active-low chip-selects that can assert a line the moment IODIR clears.
+     * Refuse before touching IODIR. */
+    writes = 0;
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_direction(0x0000u));
+    TEST_ASSERT_EQUAL_INT(0, writes);
+    TEST_ASSERT_EQUAL_UINT8(0x7Fu, regs[MCP23017_REG_IODIRA]);
+    TEST_ASSERT_EQUAL_UINT8(0x7Fu, regs[MCP23017_REG_IODIRB]);
+
+    /* Keeping every pin an input enables no output and remains safe. */
+    TEST_ASSERT_EQUAL_INT(-1, mcp23017_set_direction(MCP23017_INPUT_MASK));
+    TEST_ASSERT_EQUAL_INT(0, writes);
+
+    /* A full latch write restores a known state and unlocks outputs again. */
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_write_output(0xFFFFu));
+    TEST_ASSERT_EQUAL_INT(0, mcp23017_set_direction(0x0000u));
+    TEST_ASSERT_EQUAL_UINT8(0x00u, regs[MCP23017_REG_IODIRA]);
+    TEST_ASSERT_EQUAL_UINT8(0x00u, regs[MCP23017_REG_IODIRB]);
 }
 
 void test_first_byte_lands_then_reports_failure_invalidates_cache(void)

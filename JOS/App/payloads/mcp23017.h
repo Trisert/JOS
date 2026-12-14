@@ -31,6 +31,8 @@
 /* Bank 0 register addresses, power-on default (MCP23017 datasheet). */
 #define MCP23017_REG_IODIRA 0x00u
 #define MCP23017_REG_IODIRB 0x01u
+#define MCP23017_REG_IPOLA  0x02u
+#define MCP23017_REG_IPOLB  0x03u
 #define MCP23017_REG_GPIOA  0x12u
 #define MCP23017_REG_GPIOB  0x13u
 #define MCP23017_REG_OLATA  0x14u
@@ -57,12 +59,15 @@ typedef struct {
     mcp23017_read_fn read;
 } mcp23017_bus_ops_t;
 
-/* Probe the device, seed direction from IODIR and the output cache from OLAT,
- * then latch its address. Refuses an out-of-range address (no truncation), a
- * missing device, a bank-1 device or unreadable state. A failed init leaves
- * the driver deconfigured: earlier address and caches are dropped first.
- * Power-on IODIR is 0xFF, so the seeded direction is all-input; set_direction()
- * must make a pin an output before set_pin() will drive it. */
+/* Probe the device, seed direction from IODIR, check input polarity and seed
+ * the output cache from OLAT, then latch its address. Refuses an out-of-range
+ * address (no truncation), a missing device, a bank-1 device, unreadable state,
+ * or a non-zero IPOLA/IPOLB: input polarity survives an MCU-only warm reset, and
+ * inverted GPIO reads would otherwise be presented as valid samples. Clear IPOL
+ * out of band (or add an explicit inversion contract) before retrying. A failed
+ * init leaves the driver deconfigured: earlier address and caches are dropped
+ * first. Power-on IODIR is 0xFF, so the seeded direction is all-input;
+ * set_direction() must make a pin an output before set_pin() will drive it. */
 int mcp23017_init(unsigned int addr);
 
 /* Forget the address and cached direction/latch. Every operation refuses until
@@ -70,14 +75,19 @@ int mcp23017_init(unsigned int addr);
 void mcp23017_close(void);
 
 /* 1 = input, 0 = output, bit n = pin n. Refuses an input request on GPA7/GPB7,
- * which are output-only. A partial/failed write invalidates the direction
- * cache; dependent operations refuse until both IODIR writes succeed. */
+ * which are output-only. Refuses every call while the latch cache is unknown:
+ * writing IODIR=0 then would drive a stale OLAT level and could assert an
+ * active-low chip-select. A full write_output() or a successful init() restores
+ * a known latch and unlocks direction changes. A partial/failed write
+ * invalidates the direction cache; dependent operations refuse until both IODIR
+ * writes succeed. */
 int mcp23017_set_direction(uint16_t mask);
 
 /* Write both output latches (bit n = pin n). This is two separate I2C writes,
  * NOT an atomic 16-pin update: a transient mixed old/new state is possible and
  * any failure invalidates the latch cache. Callers must account for that when
- * assigning chip-selects across ports. */
+ * assigning chip-selects across ports. A full successful write also restores a
+ * known latch after a failure, re-enabling set_pin() and set_direction(). */
 int mcp23017_write_output(uint16_t value);
 
 /* Read both GPIO ports and mask output-only pins plus pins configured as

@@ -106,6 +106,8 @@ int mcp23017_init(unsigned int addr)
     uint8_t iocon = 0u;
     uint8_t iodira = 0u;
     uint8_t iodirb = 0u;
+    uint8_t ipola = 0u;
+    uint8_t ipolb = 0u;
     uint8_t olata = 0u;
     uint8_t olatb = 0u;
 
@@ -130,6 +132,21 @@ int mcp23017_init(unsigned int addr)
         return -1;
     }
     if (g_ops->read((uint8_t)addr, MCP23017_REG_IODIRB, &iodirb) != 0) {
+        return -1;
+    }
+    /* Input polarity is expander state that survives an MCU-only warm reset.
+     * A non-zero IPOL bit inverts the corresponding GPIO bit, so presenting
+     * those reads as samples would report every inverted input as valid.
+     * This driver only supports the power-on polarity (0): refuse instead of
+     * guessing, and require the caller to clear IPOL out of band and re-init
+     * (or to add an explicit inversion contract). */
+    if (g_ops->read((uint8_t)addr, MCP23017_REG_IPOLA, &ipola) != 0) {
+        return -1;
+    }
+    if (g_ops->read((uint8_t)addr, MCP23017_REG_IPOLB, &ipolb) != 0) {
+        return -1;
+    }
+    if ((ipola != 0u) || (ipolb != 0u)) {
         return -1;
     }
     /* Warm reset keeps the expander's latches while the MCU forgets them.
@@ -160,6 +177,14 @@ int mcp23017_set_direction(uint16_t mask)
     }
     /* GPA7/GPB7 are output-only on the MCP23017 (DS20001952 Rev D, 3.5.1). */
     if ((mask & (uint16_t)~MCP23017_INPUT_MASK) != 0u) {
+        return -1;
+    }
+    /* With an unknown latch the OLAT bytes may hold anything: writing IODIR=0
+     * for a pin would immediately drive that stale level, so an active-low
+     * chip-select could assert. No direction write is safe until a full
+     * write_output() (which writes both latches without relying on the cache)
+     * or a successful init() restores a known latch. */
+    if (!s_latch_valid) {
         return -1;
     }
     if (g_ops->write(s_addr, MCP23017_REG_IODIRA,
