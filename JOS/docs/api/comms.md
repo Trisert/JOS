@@ -38,9 +38,9 @@ output readings; none is selected.
 RadioLib `checkOutputPower` is a chip-level -9..22 dBm limit, so +30 dBm and
 31.6 dBm cannot be set through a RadioLib `begin()`/`setOutputPower()` argument.
 How the module-level output is set (internal PA/LNA, fixed, or control pin) is
-not documented in the available sources: the April module pin tables
-(`TTC_DREP` Table 5 lines 251–324; SPF V3 Table X pin table lines 2739–2799)
-list no PA control pin (DIO3 not listed; all other pins unconnected), and the
+not documented in the available sources: TTC_DREP (06.04.2026) Table 5 lines
+251–324 and SPF V3 (06.06.2026) Table X pin table lines 2739–2799 list no PA
+control pin (DIO3 not listed; all other pins unconnected), and the
 referenced module datasheet `TTC_DSH_LoRa126XF30_V2.4` (`LINK_ARPT_V05.txt`
 line 78; `TTC_DREP.txt` lines 67, 231) is not in the corpus. TT&C must supply
 the datasheet/schematic; no PA control scheme is prescribed or claimed required.
@@ -49,7 +49,7 @@ CR 4/8 is aligned with the link budget, but `TASKS.md` records the open
 upstream decision "CR 4/8 JOS vs 4/5 upstream TT&C", so it is pending TT&C
 confirmation. The 03.12.2026 status update names a **LoRa1262F30-433TCXO** QM
 module (`StatusUpdate.txt` line 279); the driver passes `tcxoVoltage = 0.0f`,
-which means no TCXO control/DIO3 voltage is configured (`radiolib_driver.cpp:12`;
+which means no TCXO control/DIO3 voltage is configured (`radiolib_driver.cpp:12,107`;
 `SX1268.h:41-44`; `SX126x.cpp:1380-1384`) and does not prove the module has no
 TCXO. Frequency is 436 MHz in the driver, link budget, SPF V3 Table 3.28 and
 SW_DREP ("436 MHz (TBC)"), but SPF V3 Table 3.9 and ELE_DREP print 433 MHz —

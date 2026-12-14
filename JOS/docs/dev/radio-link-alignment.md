@@ -94,7 +94,7 @@ module output configuration need TT&C confirmation.
 | Coding rate | 4/8 | 4/8 (link budget); 4/5 recorded as open upstream TT&C decision in `TASKS.md` | **Aligned with link budget; pending TT&C confirmation** on 4/8 vs 4/5 |
 | Sync word | 0x12 | Not stated in the link budget | Unconfirmed, not a link-budget parameter |
 | Output power | 22 dBm (chip-level argument; within RadioLib -9..22 dBm range and equal to SPF V3 Table 3.28 LNA input; see §2) | +30 dBm full power and +22 dBm EPS-limited in the link budget; +30 dBm max TX power in ELE_DREP; +32/+30/+30 dBm LNA output in SPF V3 Table 3.28; +32 dBm module LNA capability in the link budget; 31.6 dBm module operating parameter in SPF V3 Table X and TTC_DREP Tab. 4; `TASKS.md:58` records "Power 22 vs 31.6 dBm" | **Conflicting readings — none selected; needs TT&C confirmation** |
-| Module | SX1268 / LoRa126XF30 (April identity; SPF V3 Table 3.9 and ELE_DREP print 126XF30 / 433 MHz) | LoRa1268F30/SX1268 in the link budget, SPF V3 and TTC_DREP; SX1268 via RadioLib in SW_DREP; **LoRa1262F30-433TCXO** in the 03.12.2026 status update (`StatusUpdate.txt` line 279) | **Conflicting — needs TT&C confirmation** |
+| Module | SX1268 / LoRa126XF30 (SPF V3 Table 3.9 and ELE_DREP print 126XF30 / 433 MHz) | LoRa1268F30/SX1268 in the link budget, SPF V3 and TTC_DREP; SX1268 via RadioLib in SW_DREP; **LoRa1262F30-433TCXO** in the 03.12.2026 status update (`StatusUpdate.txt` line 279) | **Conflicting — needs TT&C confirmation** |
 | TCXO | `tcxoVoltage = 0.0f`: no TCXO control/DIO3 voltage configuration (`radiolib_driver.cpp:12,107`) | TCXO module named in the status update; no datasheet voltage recorded | **Unconfirmed** — `0.0f` does not prove the module has no TCXO; requires the datasheet-specified voltage unless an internal reference is documented |
 | Regulator | DCDC | Not stated | Unconfirmed |
 
@@ -132,10 +132,11 @@ output power" (`LINK_ARPT_V05.txt` line 132).
 How the module-level output is set (internal PA/LNA, fixed, or a control pin)
 is **not documented in the available sources**:
 
-- The April module pin table lists only VCC, GND, NRESET, BUSY, NSS, SCK,
-  MISO, MOSI, DIO1, GND_ANT and ANT — no PA control pin, and DIO3 is not
-  listed (all other pins are unconnected): `TTC_DREP.txt` Table 5 lines
-  251–324; `RED_SPF_V3.docx.txt` Table X pin table lines 2738–2799.
+- The module pin tables list only VCC, GND, NRESET, BUSY, NSS, SCK, MISO,
+  MOSI, DIO1, GND_ANT and ANT — no PA control pin, and DIO3 is not listed
+  (all other pins are unconnected): TTC_DREP (06.04.2026) Table 5
+  (`TTC_DREP.txt` lines 251–324) and SPF V3 (06.06.2026) Table X pin table
+  (`RED_SPF_V3.docx.txt` lines 2739–2799).
 - The module datasheet `TTC_DSH_LoRa126XF30_V2.4` is referenced
   (`LINK_ARPT_V05.txt` line 78; `TTC_DREP.txt` lines 67, 231;
   `RED_SPF_V3.docx.txt` line 2724) but is not in the corpus.
@@ -154,16 +155,16 @@ scheme is prescribed here, and such control is not claimed to be required.
 1. **Frequency:** 436 MHz (link budget; SPF V3 Table 3.28; SW_DREP "436 MHz
    (TBC)") vs 433 MHz (SPF V3 Table 3.9; ELE_DREP).
 2. **Module identity and revision:** LoRa1268F30/SX1268 (link budget; April
-   TELECOM BOM; SPF V3; TTC_DREP) or LoRa1262F30-433TCXO (03.12.2026 status
-   update); SPF V3 Table 3.9 and ELE_DREP print LoRa 126XF30 / 433 MHz. The
-   module datasheet `TTC_DSH_LoRa126XF30_V2.4` referenced by the documents is
-   not in the corpus.
-3. **TCXO supply voltage / `tcxoVoltage`:** the driver passes `0.0f`, which
-   means no TCXO control/DIO3 voltage configuration (`radiolib_driver.cpp:12`
-   comment; `SX1268.h:41-44`; `SX126x.cpp:1380-1384`) and does not prove the
-   module has no TCXO. A TCXO module requires the datasheet-specified
-   voltage value unless its datasheet confirms an internal reference makes
-   `0.0f` sufficient.
+   2026 TELECOM BOM; SPF V3; TTC_DREP) or LoRa1262F30-433TCXO (03.12.2026
+   status update); SPF V3 Table 3.9 and ELE_DREP print LoRa 126XF30 /
+   433 MHz. The module datasheet `TTC_DSH_LoRa126XF30_V2.4` referenced by the
+   documents is not in the corpus.
+3. **TCXO supply voltage / `tcxoVoltage`:** the driver passes `0.0f`
+   (`radiolib_driver.cpp:107`), which means no TCXO control/DIO3 voltage
+   configuration (`radiolib_driver.cpp:12` comment; `SX1268.h:41-44`;
+   `SX126x.cpp:1380-1384`) and does not prove the module has no TCXO. A TCXO
+   module requires the datasheet-specified voltage value unless its datasheet
+   confirms an internal reference makes `0.0f` sufficient.
 4. **Coding rate:** confirm CR 4/8 (`TTC_ANL_LinkDataBudget_V01`, extract lines
    161 and 1121) against CR 4/5 recorded as the open upstream TT&C decision in
    `TASKS.md` (no upstream document source cited).
@@ -179,11 +180,12 @@ scheme is prescribed here, and such control is not claimed to be required.
 6. **Module-level output setting:** the current 22 dBm chip-level setting is
    within the RadioLib -9..22 dBm range and no code or configuration change is
    made. How the module-level output is set (internal PA/LNA, fixed, or a
-   control pin) is not documented in the available sources: the April module
-   pin tables (`TTC_DREP` Table 5; SPF V3 Table X pin table) list no PA control
-   pin (DIO3 not listed; all other pins unconnected) and the referenced module
-   datasheet/schematic `TTC_DSH_LoRa126XF30_V2.4` is not in the corpus. TT&C
-   must supply the datasheet/schematic; no PA control scheme is prescribed.
+   control pin) is not documented in the available sources: TTC_DREP
+   (06.04.2026) Table 5 and SPF V3 (06.06.2026) Table X pin table list no PA
+   control pin (DIO3 not listed; all other pins unconnected) and the
+   referenced module datasheet/schematic `TTC_DSH_LoRa126XF30_V2.4` is not in
+   the corpus. TT&C must supply the datasheet/schematic; no PA control scheme
+   is prescribed.
 7. **Antenna/J2 interface and harness losses** at 436 MHz; whether the link
    budget's assumptions still hold for the final module.
 8. **Link-budget re-run** for the TCXO module and the final ground-station
@@ -200,7 +202,7 @@ here as one of several conflicting readings, not as proof of the +30 dBm or
 
 - `RED_SPF_V3.docx.txt` (SPF V3): Table 3.9 caption line 1837 and Telecomm
   row lines 1856–1858; Table 3.28 lines 2584–2608; Radio Transceiver
-  lines 2723–2737; Table X pin table lines 2738–2799; data-budget reference
+  lines 2723–2737; Table X pin table lines 2739–2799; data-budget reference
   line 2987.
 - `ELE_DREP_Architecture_V01.docx.txt`: LoRa transceiver specifications lines
   195–205; Telecomm row lines 318–319.
