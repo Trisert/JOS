@@ -25,9 +25,9 @@ JAVA=/path/to/java ./run-tlc.sh   # pinned TLC cross-check (Java 17+, needs curl
 are *expected* to find a counterexample (they are the findings); the other two
 are the safety and liveness properties that must hold.
 
-`package.json`/`package-lock.json` pin everystate 0.4.13 and its SHA-512
-integrity; `run.sh` uses `npm ci --ignore-scripts`. With a local checkout of
-the tool (no npm lock):
+`package.json`/`package-lock.json` pin everystate 0.4.13 (Node >=20) and its
+SHA-512 integrity; every `run.sh` run reinstalls it with `npm ci
+--ignore-scripts`. With a local checkout of the tool (no npm lock):
 
 ```sh
 EVERYSTATE_BIN="node /path/to/everystate/bin/everystate.mjs" ./run.sh

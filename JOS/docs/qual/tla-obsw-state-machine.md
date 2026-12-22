@@ -27,9 +27,9 @@ written in Rust (MIT). It reads `.tla` + TLC `.cfg` files, reports TLC's text
 format and exit codes (0 ok, 12 invariant, 13 temporal), supports liveness,
 fairness, symmetry and `-json`, and needs no Java. The npm package ships the
 native binary and a WebAssembly build, has no install scripts and no runtime
-dependencies. Version 0.4.13 is pinned with its registry `integrity`
+dependencies. Version 0.4.13 (Node >=20) is pinned with its registry `integrity`
 (`sha512-yiQPcuIoo/0uVSvGiDmjPpFXn484dM75xV+LqkUbIXKPAzjrlALsVSIY2zlgB/C1zd5rPBBveocSyaWt20SfhQ==`)
-in `JOS/formal/package-lock.json`; `run.sh` installs it with `npm ci
+in `JOS/formal/package-lock.json`; every `run.sh` run installs it with `npm ci
 --ignore-scripts`, which verifies the tarball hash.
 
 Checked before use: npm registry metadata (no `scripts.install`), tarball
@@ -193,8 +193,10 @@ from READY has no autonomous exit. This is the same open decision recorded in
   property is `[]((CRIT /\ OPOK /\ latch clear) => ([](OPOK /\ latch clear) =>
   <>(state /= CRIT)))`: the outer `[]` starts the check at every state, and
   the inner `[]` requires the band to persist, so a valid band present for a
-  single refresh and lost in the next does not have to be acted on. Sanity
-  mutation (scratch copy, not in the suite): replacing the CRIT→READY
+  single refresh and lost in the next does not have to be acted on. The
+  consequent is `state /= CRIT`: the battery check normally reaches READY,
+  while a committed ground transition can also leave CRIT. Sanity mutation
+  (scratch copy, not in the suite): replacing the CRIT→READY
   `BatteryCheck` branch with `UNCHANGED vars` makes `live.cfg` fail with
   `Temporal property RecoveryEventuallyReady was violated` (exit 13), so the
   property is not vacuous.
@@ -225,9 +227,9 @@ from READY has no autonomous exit. This is the same open decision recorded in
   latches; `COMMS_TC_EXIT_STATE` is modelled as the ground request to READY.
 - LastStates persistence, beacon cadence, radio timing, watchdog and sleep
   are out of scope.
-- The check is not wired into CI: it needs node (everystate) and Java (TLC)
-  and is run by hand. CI jobs for firmware, cppcheck, Ceedling, CodeQL and
-  the docs gate are unaffected by this directory.
+- The check is not wired into CI: it needs Node >=20 (everystate) and Java
+  17+ (TLC) and is run by hand. CI jobs for firmware, cppcheck, Ceedling,
+  CodeQL and the docs gate are unaffected by this directory.
 
 ## Reproduce
 

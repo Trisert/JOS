@@ -248,11 +248,13 @@ CritToActiveNeedsGroundAndSoc ==
 LowBatteryEventuallyCrit ==
     (band \in LowBands) ~> (state = CRIT \/ band \notin LowBands)
 
-(* From CRIT, a valid snapshot at or above B_OPOK (band OPOK) that STAYS
-   valid with no latch held reaches READY. The property is checked at every
-   state with an outer [], and the persistence condition is an inner [] at
-   that state: a valid band present for one refresh and lost in the next
-   does not have to be acted on (inner antecedent false). *)
+(* From CRIT with a valid snapshot at or above B_OPOK (band OPOK) that STAYS
+   valid with no latch held, the machine eventually leaves CRIT (normally
+   through check_battery_autonomous() to READY; a committed ground
+   transition can also leave CRIT). The property is checked at every state
+   with an outer [], and the persistence condition is an inner [] at that
+   state: a valid band present for one refresh and lost in the next does
+   not have to be acted on (inner antecedent false). *)
 RecoveryEventuallyReady ==
     []( (state = CRIT /\ band = "OPOK" /\ img_ok /\ ~parity_latched)
         => ([](band = "OPOK" /\ img_ok /\ ~parity_latched)

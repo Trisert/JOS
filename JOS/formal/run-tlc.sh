@@ -26,7 +26,7 @@ if ! command -v "$JAVA_BIN" >/dev/null 2>&1; then
     echo "run-tlc.sh: Java not found (set JAVA=/path/to/java; needs Java 17+)" >&2
     exit 2
 fi
-java_version=$("$JAVA_BIN" -version 2>&1 | sed -n '1s/.*version "\([^"]*\)".*/\1/p' || true)
+java_version=$("$JAVA_BIN" -version 2>&1 | sed -n 's/.*version "\([^"]*\)".*/\1/p' | head -n 1 || true)
 java_major=${java_version%%.*}
 if [ "$java_major" = "1" ]; then
     java_major=$(printf '%s' "$java_version" | cut -d. -f2)
