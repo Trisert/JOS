@@ -1,0 +1,9 @@
+{
+  "name": "jos-formal",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Pinned tooling for the JOS TLA+ mode-machine model check",
+  "devDependencies": {
+    "everystate": "0.4.13"
+  }
+}

@@ -1,0 +1,8 @@
+[
+  {"spec": "OBSWStateMachine.tla", "cfg": "OBSWStateMachine.safety.cfg", "expect": "ok", "timeout": 180},
+  {"spec": "OBSWStateMachine.tla", "cfg": "OBSWStateMachine.live.cfg", "expect": "ok", "timeout": 300},
+  {"spec": "OBSWStateMachine.tla", "cfg": "OBSWStateMachine.ready_to_active.cfg", "expect": "safety", "timeout": 180},
+  {"spec": "OBSWStateMachine.tla", "cfg": "OBSWStateMachine.exit_old.cfg", "expect": "safety", "timeout": 180},
+  {"spec": "OBSWStateMachine.tla", "cfg": "OBSWStateMachine.task_complete.cfg", "expect": "liveness", "timeout": 300},
+  {"spec": "OBSWStateMachine.tla", "cfg": "OBSWStateMachine.unknown_soc.cfg", "expect": "liveness", "timeout": 300}
+]
