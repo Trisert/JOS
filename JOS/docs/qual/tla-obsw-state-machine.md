@@ -183,16 +183,21 @@ from READY has no autonomous exit. This is the same open decision recorded in
   two stay in sync. Re-read `try_transition()` and
   `check_battery_autonomous()` when they change.
 - The SoC band is an abstraction. The default thresholds (B_OPOK 80,
-  B_OPOK 80, B_COMMOK 60, B_CRIT 40, B_SCRIT 25; `state_machine.c:96-101`) are reduced
+  B_COMMOK 60, B_CRIT 40, B_SCRIT 25; `state_machine.c:96-101`) are reduced
   to ordered classes; the model splits the code's `BMS_SOC_OK` band into
   `OK` (B_COMMOK < SoC < B_OPOK, payload gate closed) and `OPOK` (SoC ≥
   B_OPOK, payload gate open). Numeric values, hysteresis and the 1 Hz
   refresh period are not modelled, and a band change is not time-bounded.
 - Liveness uses fairness on the boot action and strong fairness on the 10 Hz
   battery check; the environment is otherwise free to stutter. The recovery
-  property therefore uses an "always" antecedent: a valid band that is
-  present for a single refresh and lost in the next does not have to be
-  acted on.
+  property is `[]((CRIT /\ OPOK /\ latch clear) => ([](OPOK /\ latch clear) =>
+  <>(state /= CRIT)))`: the outer `[]` starts the check at every state, and
+  the inner `[]` requires the band to persist, so a valid band present for a
+  single refresh and lost in the next does not have to be acted on. Sanity
+  mutation (scratch copy, not in the suite): replacing the CRIT→READY
+  `BatteryCheck` branch with `UNCHANGED vars` makes `live.cfg` fail with
+  `Temporal property RecoveryEventuallyReady was violated` (exit 13), so the
+  property is not vacuous.
 - The two latches are monotone for a boot. `parity_safe_latched` is set once
   at boot and is never cleared during that boot
   (`state_machine.c:565,591-592`); `try_transition()` enforces the

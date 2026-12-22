@@ -226,7 +226,7 @@ LatchedTransitionConfined == last_latched => last_to \in {INIT, CRIT}
 
 (* Only the implemented arcs of try_transition() can ever commit. *)
 LegalPairs ==
-    { <<OFF, INIT>>, <<OFF, CRIT>>, <<INIT, READY>>, <<INIT, CRIT>>,
+    { <<OFF, INIT>>, <<INIT, READY>>, <<INIT, CRIT>>,
       <<CRIT, READY>>, <<CRIT, ACTIVE>>, <<READY, ACTIVE>>, <<READY, CRIT>>,
       <<ACTIVE, CRIT>> }
 LegalTransitions == (last_from /= last_to) => <<last_from, last_to>> \in LegalPairs
@@ -249,13 +249,14 @@ LowBatteryEventuallyCrit ==
     (band \in LowBands) ~> (state = CRIT \/ band \notin LowBands)
 
 (* From CRIT, a valid snapshot at or above B_OPOK (band OPOK) that STAYS
-   valid with no latch held reaches READY. The antecedent is "always", not
-   a single sample: the 1 Hz snapshot refresh may present a valid band for
-   one refresh and lose it in the next, so an instantaneous "CRIT and OPOK
-   now => eventually READY" would be a property of the environment, not of
-   the code. *)
+   valid with no latch held reaches READY. The property is checked at every
+   state with an outer [], and the persistence condition is an inner [] at
+   that state: a valid band present for one refresh and lost in the next
+   does not have to be acted on (inner antecedent false). *)
 RecoveryEventuallyReady ==
-    ([](state = CRIT /\ band = "OPOK" /\ img_ok /\ ~parity_latched)) => <>(state /= CRIT)
+    []( (state = CRIT /\ band = "OPOK" /\ img_ok /\ ~parity_latched)
+        => ([](band = "OPOK" /\ img_ok /\ ~parity_latched)
+            => <>(state /= CRIT)) )
 
 (***************************************************************************)
 (* Properties expected to FAIL on the current code: each one is the        *)

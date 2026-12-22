@@ -4,10 +4,11 @@
 #   JAVA=/path/to/java ./run-tlc.sh
 #   TLC_LOGS_DIR=/some/dir ./run-tlc.sh   # keep the six TLC logs
 #
-# Needs Java 17+ (checked with Temurin JRE 21.0.13.1). Downloads the pinned
-# tla2tools.jar (TLA+ tools v1.8.0 release asset) into a cache and verifies
-# its SHA-256 before running. The expected exit codes match suite.json:
-# 0 = property holds, 12 = invariant violation, 13 = liveness violation.
+# Needs Java 17+ (checked with Temurin JRE 21.0.13.1; the script checks the
+# major version). Downloads the pinned tla2tools.jar (TLA+ tools v1.8.0
+# release asset) into a cache and verifies its SHA-256 before running. The
+# expected exit codes match suite.json: 0 = property holds, 12 = invariant
+# violation, 13 = liveness violation.
 # Exit status: 0 every check ended as expected, 1 one did not, 2 setup error.
 set -eu
 
@@ -23,6 +24,21 @@ cd "$DIR"
 JAVA_BIN="${JAVA:-java}"
 if ! command -v "$JAVA_BIN" >/dev/null 2>&1; then
     echo "run-tlc.sh: Java not found (set JAVA=/path/to/java; needs Java 17+)" >&2
+    exit 2
+fi
+java_version=$("$JAVA_BIN" -version 2>&1 | sed -n '1s/.*version "\([^"]*\)".*/\1/p' || true)
+java_major=${java_version%%.*}
+if [ "$java_major" = "1" ]; then
+    java_major=$(printf '%s' "$java_version" | cut -d. -f2)
+fi
+case "$java_major" in
+    ''|*[!0-9]*)
+        echo "run-tlc.sh: cannot determine Java version from '$JAVA_BIN -version'" >&2
+        exit 2
+        ;;
+esac
+if [ "$java_major" -lt 17 ]; then
+    echo "run-tlc.sh: Java 17+ required (found $java_version)" >&2
     exit 2
 fi
 
