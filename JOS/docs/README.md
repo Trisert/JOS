@@ -17,6 +17,7 @@ Welcome to the JOS (RedPill) On-Board Software documentation.
 | Module APIs | [docs/api/](api/) |
 | System design / runtime diagrams | [docs/arch/README.md](arch/README.md) |
 | Qualification snapshots | [docs/qual/](qual/) |
+| TLA+ model check of the mode machine | [docs/qual/tla-obsw-state-machine.md](qual/tla-obsw-state-machine.md) |
 | Operating the satellite | [docs/user/README.md](user/README.md) |
 
 ## Documentation Structure

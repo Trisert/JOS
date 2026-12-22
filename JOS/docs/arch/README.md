@@ -141,7 +141,10 @@ deployment/self-test succeeded, and READY→ACTIVE currently does not enforce a
 valid BMS reading. `TRIGGER_TASK_COMPLETE` exists in the type definitions, but
 this source snapshot contains no completion transition in the state-machine
 implementation. This conflicts with the completed entry in `TASKS.md` for PR #74;
-reconcile the discrepancy before relying on s4→s3 task completion.
+reconcile the discrepancy before relying on s4→s3 task completion. The TLA+
+model in `JOS/formal/OBSWStateMachine.tla` reproduces this graph and turns the
+open gaps into counterexamples; see
+[`docs/qual/tla-obsw-state-machine.md`](../qual/tla-obsw-state-machine.md).
 
 Do not treat ACTIVE as proof that payload workers are running: the payload and
 AOCS task creators are not wired in `main.c`. Payload helper-level actuation
