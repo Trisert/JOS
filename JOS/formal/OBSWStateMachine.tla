@@ -10,9 +10,11 @@
 (*   comms_ttc_hk_exit_state()   (TEC HK exit-state, 2-byte old/new)      *)
 (*                                                                         *)
 (* The model is an over-approximation of the code, not a rewrite of it:   *)
-(*   - the BMS snapshot is abstracted to the SoC BAND returned by         *)
-(*     bms_soc_band() (bms.h): UNKNOWN, SCRIT, CRIT, COMMOK, OK;          *)
-(*   - band is an environment variable that may change at any time        *)
+(*   - the BMS snapshot is abstracted to the SoC band returned by         *)
+(*     bms_soc_band() split at B_OPOK: UNKNOWN, SCRIT, CRIT, COMMOK,     *)
+(*     OK (b_commok < soc < b_opok; bms_soc_allows_payload() false) and   *)
+(*     OPOK (valid soc >= b_opok; bms_soc_allows_payload() true);         *)
+(*   - the band is an environment variable that may change at any time    *)
 (*     (1 Hz refresh / battery discharge);                                 *)
 (*   - the two boot latches (boot-CRC image trust, SRAM2 parity latch)    *)
 (*     are nondeterministic at boot and monotone for the rest of the boot;*)
@@ -21,6 +23,11 @@
 (*                                                                         *)
 (* State numbering follows JOS/docs/arch/README.md: s0 OFF, s1 INIT,      *)
 (* s2 CRIT, s3 READY, s4 ACTIVE.                                          *)
+(*                                                                         *)
+(* Assumptions: ground-command paths are modelled only after boot         *)
+(* (state /= OFF, see ExitState); the TEC HK handler is only reachable     *)
+(* when a MAC verifier is installed (comms_ttc_mac_verify() rejects a NULL *)
+(* verifier, fail closed).                                                *)
 (***************************************************************************)
 
 EXTENDS Naturals, TLC
@@ -32,11 +39,11 @@ CRIT == 2
 READY == 3
 ACTIVE == 4
 
-Bands == {"UNKNOWN", "SCRIT", "CRIT", "COMMOK", "OK"}
+Bands == {"UNKNOWN", "SCRIT", "CRIT", "COMMOK", "OK", "OPOK"}
 LowBands == {"SCRIT", "CRIT", "COMMOK"}   (* bms_soc_is_low() *)
 
-Triggers == {"BOOT", "ANTENNA_DONE", "GROUND", "TASK_COMPLETE",
-             "BATTERY_LOW", "BATTERY_OK"}
+Triggers == {"BOOT", "ANTENNA_DONE", "GROUND",
+             "BATTERY_LOW", "BATTERY_OK", "IMAGE_CRC_FAIL", "SRAM2_PARITY"}
 
 (* try_transition() return codes, collapsed to the three outcomes that
    matter for the state: refused, committed (recorded or not), already. *)
@@ -46,7 +53,7 @@ ALREADY == 2
 
 VARIABLES
     state,            (* obsw_state.current_state                        *)
-    band,             (* bms_soc_band() of the cached snapshot           *)
+    band,             (* SoC band of the cached snapshot                 *)
     img_ok,           (* boot_crc_image_trusted()                        *)
     parity_latched,   (* parity_safe_latched                             *)
     ever_booted,      (* state has left OFF in this boot                 *)
@@ -94,11 +101,11 @@ Verdict(target, trigger) ==
          THEN IF state = CRIT THEN ALREADY ELSE COMMITTED
     ELSE IF target = READY
          THEN IF state = INIT THEN COMMITTED
-              ELSE IF state = CRIT /\ band = "OK" THEN COMMITTED
+              ELSE IF state = CRIT /\ band = "OPOK" THEN COMMITTED
               ELSE REFUSED
     ELSE IF target = ACTIVE
          THEN IF state = READY THEN COMMITTED
-              ELSE IF state = CRIT /\ band = "OK" /\ trigger = "GROUND"
+              ELSE IF state = CRIT /\ band = "OPOK" /\ trigger = "GROUND"
                    THEN COMMITTED
               ELSE REFUSED
     ELSE REFUSED          (* STATE_OFF: "cannot transition to OFF in flight" *)
@@ -152,16 +159,16 @@ ExitState(old, new) ==
 
 (***************************************************************************)
 (* check_battery_autonomous(), as called from the task loop (after boot):  *)
-(* a low band forces CRIT from any state; in CRIT, a valid band OK moves  *)
-(* back to READY. UNKNOWN is not "low" (bms_soc_is_low()), so a lost EPS  *)
-(* link never produces a battery fault.                                    *)
+(* a low band forces CRIT from any state; in CRIT, a valid snapshot at or  *)
+(* above B_OPOK (band OPOK) moves back to READY. UNKNOWN is not "low"     *)
+(* (bms_soc_is_low()), so a lost EPS link never produces a battery fault.  *)
 (***************************************************************************)
 BatteryCheck ==
     IF state = OFF
     THEN UNCHANGED vars        (* the task loop runs only after boot *)
     ELSE IF band \in LowBands
          THEN Apply(CRIT, "BATTERY_LOW")
-         ELSE IF state = CRIT /\ band = "OK"
+         ELSE IF state = CRIT /\ band = "OPOK"
               THEN Apply(READY, "BATTERY_OK")
               ELSE UNCHANGED vars
 
@@ -173,9 +180,13 @@ EnvSetBand(b) ==
 
 Next ==
     \/ Apply(INIT, "BOOT")                        (* state_machine_task boot *)
+    \/ (state = INIT /\ ~img_ok /\
+        Apply(CRIT, "IMAGE_CRC_FAIL"))            (* enter_safe_state CRC    *)
+    \/ (state = INIT /\ parity_latched /\
+        Apply(CRIT, "SRAM2_PARITY"))              (* enter_safe_state parity *)
     \/ Apply(READY, "ANTENNA_DONE")               (* boot, deploy done       *)
     \/ Apply(ACTIVE, "GROUND")                    (* COMMS_TC_ACTIVATE_PAYLOAD *)
-    \/ Apply(READY, "TASK_COMPLETE")              (* defined, never dispatched *)
+    \/ Apply(READY, "GROUND")                     (* COMMS_TC_EXIT_STATE     *)
     \/ \E old, new \in States: old /= new /\ ExitState(old, new)
     \/ BatteryCheck
     \/ \E b \in Bands: EnvSetBand(b)
@@ -222,12 +233,12 @@ LegalTransitions == (last_from /= last_to) => <<last_from, last_to>> \in LegalPa
 
 (* s2 -> s3 requires a VALID snapshot at or above B_OPOK. *)
 RecoveryNeedsValidSoc ==
-    (last_to = READY /\ last_from = CRIT) => last_band = "OK"
+    (last_to = READY /\ last_from = CRIT) => last_band = "OPOK"
 
 (* s2 -> s4 requires a ground command AND a valid snapshot >= B_OPOK. *)
 CritToActiveNeedsGroundAndSoc ==
     (last_to = ACTIVE /\ last_from = CRIT)
-        => (last_band = "OK" /\ last_trigger = "GROUND")
+        => (last_band = "OPOK" /\ last_trigger = "GROUND")
 
 (***************************************************************************)
 (* Liveness properties.                                                    *)
@@ -237,13 +248,14 @@ CritToActiveNeedsGroundAndSoc ==
 LowBatteryEventuallyCrit ==
     (band \in LowBands) ~> (state = CRIT \/ band \notin LowBands)
 
-(* From CRIT, a valid band OK that STAYS valid with no latch held reaches
-   READY. The antecedent is "always", not a single sample: the 1 Hz snapshot
-   refresh may present a valid band for one refresh and lose it in the next,
-   so an instantaneous "CRIT and OK now => eventually READY" would be a
-   property of the environment, not of the code. *)
+(* From CRIT, a valid snapshot at or above B_OPOK (band OPOK) that STAYS
+   valid with no latch held reaches READY. The antecedent is "always", not
+   a single sample: the 1 Hz snapshot refresh may present a valid band for
+   one refresh and lose it in the next, so an instantaneous "CRIT and OPOK
+   now => eventually READY" would be a property of the environment, not of
+   the code. *)
 RecoveryEventuallyReady ==
-    ([](state = CRIT /\ band = "OK" /\ img_ok /\ ~parity_latched)) => <>(state /= CRIT)
+    ([](state = CRIT /\ band = "OPOK" /\ img_ok /\ ~parity_latched)) => <>(state /= CRIT)
 
 (***************************************************************************)
 (* Properties expected to FAIL on the current code: each one is the        *)
@@ -255,7 +267,7 @@ RecoveryEventuallyReady ==
    at all (try_transition(), "if (current == READY) ok = 1"), so a ground
    ACTIVATE_PAYLOAD from READY commits on an UNKNOWN or low battery. Fails. *)
 ReadyToActiveNeedsValidSoc ==
-    (last_to = ACTIVE /\ last_from = READY) => last_band = "OK"
+    (last_to = ACTIVE /\ last_from = READY) => last_band = "OPOK"
 
 (* SPF Tab. 3.21: s4 -> s3 on task completion. Fails: TRIGGER_TASK_COMPLETE
    is defined in obsw_types.h but try_transition() has no s4 -> s3 arc, and
@@ -273,7 +285,8 @@ ActiveWithUnknownSoCIsSticky ==
 
 (* TEC HK exit-state: old_state is range-checked and old /= new is checked,
    but old_state is never compared with the current state. Fails: a request
-   naming the wrong origin still moves the machine. *)
+   naming the wrong origin still moves the machine. Reachable only once a
+   MAC verifier is installed; the default seam rejects every frame. *)
 ExitStateHonorsOld ==
     (exit_ok /\ exit_new /= exit_prev) => exit_old = exit_prev
 
